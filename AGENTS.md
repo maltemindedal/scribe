@@ -84,7 +84,11 @@ work to the roadmap.
 
 ## Agent skills
 
-Project skills live in `.agents/skills/`.
+Project skills live in `.agents/skills/`. Claude Code reads skills only from
+`.claude/skills/`, so each skill there is a relative symlink to its directory
+in `.agents/skills/` (`.claude/skills/verify-scribe` ->
+`../../.agents/skills/verify-scribe`). A new skill needs both: its directory
+in `.agents/skills/` and its link in `.claude/skills/`.
 
 ### Verification
 
