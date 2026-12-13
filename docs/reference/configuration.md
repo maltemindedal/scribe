@@ -19,6 +19,11 @@ repository root. A relative value is resolved against the test's working
 directory, which Cargo sets to the crate directory (`crates/gguf/`), so use
 an absolute path.
 
+The llama.cpp reference tools also write dumps under
+`$SCRIBE_MODELS/reference/`. Keep this path separate per worktree. To share
+only verified model files, use
+[`cargo xtask models fetch --cache-dir DIR`](../../MODELS.md#reuse-downloads-across-worktrees).
+
 ### `SCRIBE_EAGER_READ`
 
 Used only by `open_qwen3_does_not_resident_the_file`. Any value, including an

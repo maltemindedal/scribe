@@ -1,7 +1,7 @@
 //! Developer tasks, run as `cargo xtask <task>`.
 //!
-//! Today: `cargo xtask models fetch [--set ci|all]`, which downloads the
-//! pinned test models listed in `models.toml` into `models/` and verifies
+//! Today: `cargo xtask models fetch`, which downloads the pinned test
+//! models listed in `models.toml` into `models/` and verifies
 //! their SHA-256; `cargo xtask docs-check [root]`, which checks the prose
 //! against the code (see `docs.rs`); and `cargo xtask pr-check`, which checks
 //! a pull request's merge-method section.
@@ -19,22 +19,24 @@ use std::process::ExitCode;
 use manifest::Set;
 
 const HELP: &str = "\
-Usage: cargo xtask models fetch [--set ci|all]
+Usage: cargo xtask models fetch [--set ci|all] [--cache-dir DIR]
        cargo xtask docs-check [root]
        cargo xtask pr-check --base SHA --head SHA [--body-file PATH]
 
 Downloads the pinned test models into models/ (or $SCRIBE_MODELS) and
 verifies size and SHA-256. Files that are already present and valid are
-left alone.
+left alone. With --cache-dir, link missing files from a private cache
+keyed by the manifest SHA-256. Keep a separate models directory per worktree.
 
 docs-check fails when prose restates a fact outside its owner, names
 dependencies Cargo does not have, or miscounts the ignored tests. root
 defaults to the repository root.
 
 Options:
-  --set ci|all  ci: the four GGUF files CI uses (default)
-                all: ci plus the large reference models
-  -h, --help    Print help
+  --set ci|all     ci: the four GGUF files CI uses (default)
+                   all: ci plus the large reference models
+  --cache-dir DIR  Share verified model downloads across worktrees
+  -h, --help       Print help
 
 pr-check fails (exit 1, one line per error) unless the pull request body has
 a `## Merge method` section that names merge, squash or rebase, gives a
@@ -50,7 +52,7 @@ fn main() -> ExitCode {
             print!("{HELP}");
             ExitCode::SUCCESS
         }
-        ["models", "fetch", rest @ ..] => match parse_set(rest).and_then(run_fetch) {
+        ["models", "fetch", rest @ ..] => match parse_fetch(rest).and_then(run_fetch) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("error: {e}");
@@ -75,14 +77,36 @@ fn main() -> ExitCode {
     }
 }
 
-fn parse_set(args: &[&str]) -> Result<Set, String> {
-    match args {
-        [] => Ok(Set::Ci),
-        ["--set", "ci"] => Ok(Set::Ci),
-        ["--set", "all"] => Ok(Set::All),
-        ["--set", other] => Err(format!("unknown set `{other}` (expected ci or all)")),
-        _ => Err(format!("unrecognised arguments\n\n{HELP}")),
+#[derive(Debug, PartialEq, Eq)]
+struct FetchOptions {
+    set: Set,
+    cache_dir: Option<PathBuf>,
+}
+
+fn parse_fetch(args: &[&str]) -> Result<FetchOptions, String> {
+    let mut set = None;
+    let mut cache_dir = None;
+    for pair in args.chunks(2) {
+        match pair {
+            ["--set", value] if set.is_none() => {
+                set = Some(match *value {
+                    "ci" => Set::Ci,
+                    "all" => Set::All,
+                    other => return Err(format!("unknown set `{other}` (expected ci or all)")),
+                });
+            }
+            ["--cache-dir", path]
+                if cache_dir.is_none() && !path.is_empty() && !path.starts_with("--") =>
+            {
+                cache_dir = Some(PathBuf::from(path));
+            }
+            _ => return Err(format!("unrecognised arguments\n\n{HELP}")),
+        }
     }
+    Ok(FetchOptions {
+        set: set.unwrap_or(Set::Ci),
+        cache_dir,
+    })
 }
 
 fn run_pr_check(args: &[&str]) -> ExitCode {
@@ -154,13 +178,18 @@ fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-fn run_fetch(set: Set) -> Result<(), String> {
+fn run_fetch(options: FetchOptions) -> Result<(), String> {
     let models = manifest::parse(manifest::MANIFEST)?;
     let dir = models_dir();
+    let cache = options
+        .cache_dir
+        .as_deref()
+        .map(|root| fetch::cache_dir(root, manifest::MANIFEST))
+        .transpose()?;
     let mut failures = 0;
-    for model in manifest::select(&models, set) {
+    for model in manifest::select(&models, options.set) {
         println!("checking {} ({} bytes)", model.dest, model.size);
-        match fetch::ensure(&dir, model, &fetch::curl) {
+        match fetch::ensure(&dir, model, &fetch::curl, cache.as_deref()) {
             Ok(fetch::Outcome::Present) => println!("ok       {} (already present)", model.dest),
             Ok(fetch::Outcome::Downloaded) => println!("fetched  {}", model.dest),
             Err(e) => {
@@ -181,10 +210,25 @@ mod tests {
 
     #[test]
     fn set_defaults_to_ci_and_rejects_unknown() {
-        assert_eq!(parse_set(&[]), Ok(Set::Ci));
-        assert_eq!(parse_set(&["--set", "all"]), Ok(Set::All));
-        assert!(parse_set(&["--set", "huge"]).is_err());
-        assert!(parse_set(&["--bogus"]).is_err());
+        assert_eq!(
+            parse_fetch(&[]),
+            Ok(FetchOptions {
+                set: Set::Ci,
+                cache_dir: None
+            })
+        );
+        assert_eq!(
+            parse_fetch(&["--set", "all", "--cache-dir", "my cache"]),
+            Ok(FetchOptions {
+                set: Set::All,
+                cache_dir: Some("my cache".into())
+            })
+        );
+        assert!(parse_fetch(&["--set", "huge"]).is_err());
+        assert!(parse_fetch(&["--bogus"]).is_err());
+        assert!(parse_fetch(&["--cache-dir"]).is_err());
+        assert!(parse_fetch(&["--cache-dir", ""]).is_err());
+        assert!(parse_fetch(&["--cache-dir", "a", "--cache-dir", "b"]).is_err());
     }
 
     #[test]
