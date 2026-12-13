@@ -58,6 +58,11 @@ and verifies each file's size and SHA-256:
 cargo xtask models fetch --set ci
 ```
 
+To [reuse downloads across worktrees](../../MODELS.md#reuse-downloads-across-worktrees),
+add `--cache-dir "$HOME/.cache/scribe/models"` to the fetch command in each
+checkout. Keep the default `models/` directory or use a distinct
+`SCRIBE_MODELS` path for each checkout so reference dumps stay separate.
+
 `--set ci` (the default) fetches the four GGUF files CI uses, about 810 MB in
 total. `--set all` adds the large reference models; see
 [MODELS.md](../../MODELS.md). Re-running is a no-op for files that are present
@@ -115,7 +120,7 @@ A skip does not verify the goldens.
 
 ## Keep models outside the repository
 
-To keep model files somewhere else, for example a shared download directory,
+To keep a worktree's model directory outside the repository,
 point `SCRIBE_MODELS` at that directory:
 
 ```sh

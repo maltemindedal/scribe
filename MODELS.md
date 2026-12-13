@@ -15,6 +15,34 @@ and role. CI caches `models/` keyed on that file's hash and fetches the `ci`
 set before running the ignored model tests. See the
 [how-to guide](docs/guides/running-the-model-tests.md).
 
+## Reuse downloads across worktrees
+
+Run this in each worktree under the same user account. Choose a trusted
+local cache directory outside the checkouts.
+
+```sh
+cargo xtask models fetch --cache-dir "$HOME/.cache/scribe/models"
+```
+
+Keep `models/` (or an absolute `SCRIBE_MODELS` path) separate per worktree.
+The command links missing models to read-only files in the cache. Tests,
+fuzzing and llama.cpp read those links as usual. Writable reference dumps
+stay in the worktree's own model directory. Existing local files are checked
+and left in place. Without `--cache-dir`, new downloads go directly into
+the local model directory.
+
+The cache uses a private subdirectory named by the SHA-256 of the entire
+`crates/xtask/models.toml`. Both sets share it, so adding `--set all` reuses
+the CI files. Concurrent fetches wait for a directory lock on a miss.
+Downloads are verified before publication, and each reuse checks size and
+SHA-256 again. A mismatch fails without replacing the file.
+
+Changing the manifest selects a new cache directory. If a local link points
+to a previous revision that fails verification, remove only that worktree's
+link and rerun the command. Keep old cache directories while other worktrees
+still use them. If a cache file is missing, rerunning with the same cache and
+manifest restores it.
+
 ## Models
 
 | Model | Set | Source | Licence | Size | Role and what it exercises |
