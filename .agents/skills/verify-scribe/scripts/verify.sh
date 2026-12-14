@@ -5,15 +5,24 @@ set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 RUN_ID="${SCRIBE_VERIFY_RUN:-$(date +%Y%m%d-%H%M%S)}"
 ART="${SCRIBE_VERIFY_ARTIFACTS:-/tmp/scribe-verify/$RUN_ID}"
-mkdir -p "$ART"
+mkdir -p "$ART" || exit 1
+ART="$(cd "$ART" && pwd -P)" || exit 1
 cd "$ROOT" || exit 1
+
+# Cargo runs tests from each crate, while xtask runs from the workspace root.
+# Keep both on the same files that the model preflight inspected.
+case "${SCRIBE_MODELS:-}" in
+  "") unset SCRIBE_MODELS ;;
+  /*) ;;
+  *) export SCRIBE_MODELS="$ROOT/$SCRIBE_MODELS" ;;
+esac
 
 # run <name> <cmd...>: records command, stdout, stderr and exit code under $ART/<name>.*
 run() {
   local name="$1"; shift
   printf '%q ' "$@" > "$ART/$name.cmd"; echo >> "$ART/$name.cmd"
-  "$@" > "$ART/$name.stdout" 2> "$ART/$name.stderr"
-  local rc=$?
+  local rc=0
+  "$@" > "$ART/$name.stdout" 2> "$ART/$name.stderr" || rc=$?
   echo "$rc" > "$ART/$name.exit"
   echo "[$name] exit=$rc  ($ART/$name.*)"
   return "$rc"
@@ -51,39 +60,73 @@ test_ws() {
 
 cli() {
   build || { FAILED=1; return; }
-  local bin="$ROOT/target/debug/scribe" ver
+  local bin="${CARGO_TARGET_DIR:-$ROOT/target}/debug/scribe" ver name
   ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
-  run cli-version "$bin" --version; expect "--version prints 'scribe $ver'" "$ART/cli-version.stdout" "^scribe $ver$"
-  expect "--version exits 0" "$ART/cli-version.exit" "^0$"
-  run cli-V "$bin" -V; expect "-V prints 'scribe $ver'" "$ART/cli-V.stdout" "^scribe $ver$"
-  expect "-V exits 0" "$ART/cli-V.exit" "^0$"
-  run cli-help "$bin" --help; expect "--help prints usage" "$ART/cli-help.stdout" "^Usage: scribe <COMMAND>"
-  expect "--help exits 0" "$ART/cli-help.exit" "^0$"
-  run cli-h "$bin" -h; expect "-h prints usage" "$ART/cli-h.stdout" "^Usage: scribe <COMMAND>"
-  expect "-h exits 0" "$ART/cli-h.exit" "^0$"
-  run cli-noargs "$bin"; expect "no args prints help" "$ART/cli-noargs.stdout" "^Usage: scribe <COMMAND>"
-  expect "no args exits 0" "$ART/cli-noargs.exit" "^0$"
-  run cli-unknown "$bin" foo; expect "unknown command exits 1" "$ART/cli-unknown.exit" "^1$"
-  expect "unknown command error on stderr" "$ART/cli-unknown.stderr" "^error: unknown command 'foo'"
+  printf 'scribe %s\n' "$ver" > "$ART/version.expected"
+  run cli-version "$bin" --version
+  run cli-V "$bin" -V
+  run cli-extra "$bin" --version extra
+  run cli-help "$bin" --help
+  run cli-h "$bin" -h
+  run cli-noargs "$bin"
+  for name in cli-version cli-V cli-extra cli-help cli-h cli-noargs; do
+    expect "$name exits 0" "$ART/$name.exit" "^0$"
+    if [ -s "$ART/$name.stderr" ]; then echo "  FAIL $name wrote stderr"; FAILED=1; fi
+  done
+  for name in cli-version cli-V cli-extra; do
+    diff -u "$ART/version.expected" "$ART/$name.stdout" || FAILED=1
+  done
+  expect "--help prints usage" "$ART/cli-help.stdout" "^Usage: scribe <COMMAND>$"
+  expect "--help lists help" "$ART/cli-help.stdout" '^[[:space:]]+-h, --help[[:space:]]+Print help$'
+  expect "--help lists version" "$ART/cli-help.stdout" '^[[:space:]]+-V, --version[[:space:]]+Print version$'
+  for name in cli-h cli-noargs; do
+    diff -u "$ART/cli-help.stdout" "$ART/$name.stdout" || FAILED=1
+  done
+  run cli-unknown "$bin" foo
+  expect "unknown command exits 1" "$ART/cli-unknown.exit" "^1$"
+  if [ -s "$ART/cli-unknown.stdout" ]; then echo "  FAIL unknown command wrote stdout"; FAILED=1; fi
+  { printf "error: unknown command 'foo'\n\n"; cat "$ART/cli-help.stdout"; echo; } > "$ART/unknown.expected"
+  diff -u "$ART/unknown.expected" "$ART/cli-unknown.stderr" || FAILED=1
+
+  run cli-card cargo test -p gguf --test conformance -- --exact gguf_card_cli || FAILED=1
+  expect "gguf-card fixture passes" "$ART/cli-card.stdout" '^test gguf_card_cli \.\.\. ok$'
 }
 
-models() {
-  run models-fetch cargo xtask models fetch --set "${SCRIBE_VERIFY_SET:-ci}" || FAILED=1
-  local checked done_; checked="$(grep -c "^checking " "$ART/models-fetch.stdout")"; done_="$(grep -cE "^(ok|fetched) " "$ART/models-fetch.stdout")"
-  if [ "$checked" -gt 0 ] && [ "$checked" = "$done_" ]; then echo "  PASS all $checked pinned models are ok or fetched"; else echo "  FAIL only $done_ of $checked pinned models are ok or fetched"; FAILED=1; fi
-  if grep -q "^FAILED" "$ART/models-fetch.stderr"; then echo "  FAIL a model failed verification"; FAILED=1; fi
-  ls -l "${SCRIBE_MODELS:-$ROOT/models}" > "$ART/models-ls.txt" 2>&1
+source .agents/skills/verify-scribe/scripts/models.sh || exit 1
+
+fixture() {
+  # Keep the subshell outside an if/|| list so its errexit checks stay active.
+  model_fixture
+  if [ "$?" != 0 ]; then FAILED=1; fi
+}
+
+pr() {
+  doctor || { FAILED=1; return; }
+  export RUSTFLAGS="-D warnings"
+  unset CARGO_ENCODED_RUSTFLAGS
+  run fmt cargo fmt --all --check || FAILED=1
+  run clippy cargo clippy --workspace --all-targets -- -D warnings || FAILED=1
+  test_ws
+  cli
+  fixture
+  [ "$FAILED" = 0 ] || return
+  SCRIBE_VERIFY_SET=ci models pr || { FAILED=1; return; }
+  model_test
 }
 
 model_test() {
-  run model-test cargo test -p gguf -- --ignored --nocapture --skip seeded_header_mutations_do_not_panic --exact || FAILED=1
-  run model-test-mutation cargo test -p gguf --test conformance --profile mutation -- --ignored --nocapture --exact seeded_header_mutations_do_not_panic || FAILED=1
-  cat "$ART/model-test-mutation.stdout" >> "$ART/model-test.stdout"
-  expect "parses_qwen3_0_6b_q8_0 passes" "$ART/model-test.stdout" "^test parses_qwen3_0_6b_q8_0 \.\.\. ok"
-  expect "open_qwen3_does_not_resident_the_file passes" "$ART/model-test.stdout" "^test open_qwen3_does_not_resident_the_file \.\.\. ok"
-  expect "card_matches_committed_goldens passes" "$ART/model-test.stdout" "^test card_matches_committed_goldens \.\.\. ok"
-  expect "seeded_header_mutations_do_not_panic passes" "$ART/model-test.stdout" "^test seeded_header_mutations_do_not_panic \.\.\. ok"
-  expect "stories260k_every_header_prefix_is_an_error passes" "$ART/model-test.stdout" "^test stories260k_every_header_prefix_is_an_error \.\.\. ok"
+  unset SCRIBE_EAGER_READ
+  run model-test cargo test --workspace -- --ignored --show-output \
+    --skip llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy \
+    --skip seeded_header_mutations_do_not_panic --exact || FAILED=1
+  run model-test-mutation cargo test -p gguf --test conformance --profile mutation -- --ignored --show-output --exact seeded_header_mutations_do_not_panic || FAILED=1
+  local test
+  for test in parses_qwen3_0_6b_q8_0 tensor_bytes_over_every_qwen3_tensor_is_a_lookup \
+    open_qwen3_does_not_resident_the_file card_matches_committed_goldens \
+    stories260k_every_header_prefix_is_an_error; do
+    expect "$test passes" "$ART/model-test.stdout" "^test $test \.\.\. ok$"
+  done
+  expect "mutation test passes" "$ART/model-test-mutation.stdout" '^test seeded_header_mutations_do_not_panic \.\.\. ok$'
   expect "resident-set report is present" "$ART/model-test.stdout" "^rss vmrss_before_kib=[0-9]+ vmrss_after_open_kib=[0-9]+ "
   grep '^rss ' "$ART/model-test.stdout" > "$ART/model-test.rss" || true
   # Opening with MAP_POPULATE must fail the same assertion. The exit code is the proof.
@@ -205,13 +248,15 @@ case "${1:-}" in
   build) build || FAILED=1 ;;
   test) test_ws ;;
   cli) cli ;;
-  models) models ;;
+  model-fixture) fixture ;;
+  models) models || FAILED=1 ;;
   model-test) model_test ;;
   conformance) conformance ;;
   server) server ;;
   reference) reference ;;
   cleanup) cleanup ;;
-  all) if doctor; then test_ws; cli; server; else FAILED=1; echo "  doctor failed: not driving this checkout"; fi; cleanup ;;
+  pr) pr ;;
+  all) if doctor; then test_ws; cli; fixture; server; else FAILED=1; echo "  doctor failed: not driving this checkout"; fi; cleanup ;;
   *) usage; exit 2 ;;
 esac
 if [ "$FAILED" != 0 ]; then echo "RESULT: FAIL ($1)"; elif [ "$SKIPPED" != 0 ]; then echo "RESULT: PASS with SKIP ($1): skipped features are unverified"; else echo "RESULT: PASS ($1)"; fi

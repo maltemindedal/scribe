@@ -6,7 +6,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - A Scribe checkout whose toolchain resolves to Rust 1.99 (`rustup toolchain install` reads `rust-toolchain.toml`).
 - `verify.sh doctor` exits 0.
-- For model features, `curl` 7.71 or newer and network access to huggingface.co.
+- Only downloading missing models needs `curl` 7.71 or newer and access to huggingface.co. The CLI and fetch fixtures use local inputs.
 
 ## Driving conventions
 
@@ -25,9 +25,9 @@ Each feature file has an H1 title and a one-paragraph description, then exactly 
 
 ## Features
 
-- [Build and test the workspace](./build-and-test.md) covers `cargo build` and `cargo test --workspace`.
-- [scribe CLI](./cli.md) covers `--version`, `--help`, no arguments, and unknown commands.
-- [Fetch test models](./models-fetch.md) covers `cargo xtask models fetch` and the hash check.
+- [Build and test the workspace](./build-and-test.md) covers `all`, the local `pr` checks, `cargo build` and `cargo test --workspace`.
+- [Command-line tools](./cli.md) covers `scribe` output and the `gguf-card` fixture.
+- [Fetch test models](./models-fetch.md) covers the offline `model-fixture` recovery test and real `models` downloads and reuse.
 - [Real-model parser test](./model-test.md) covers the ignored Qwen3 parser tests, the resident-set check on `GgufFile::open`, and the ignored header-card tests.
 - [Header-card conformance](./conformance.md) covers `verify.sh conformance`, which compares `tools/gguf_dump.py` to the committed goldens. It is not part of `all`.
 - [llama.cpp reference dumps](./llama-cpp-reference.md) covers `tools/llama.cpp/run.sh` and the `bench` KLD/NMSE comparator.

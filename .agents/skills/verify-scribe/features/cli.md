@@ -1,9 +1,10 @@
-# scribe CLI
+# scribe and gguf-card
 
-The `scribe` binary has no commands yet. It prints its version and help, and it rejects anything else with exit code 1.
+The `scribe` binary prints version and help. The development tool `gguf-card` reads GGUF files and binary witnesses.
 
 ## Sub-features
 
+- `cli-card` checks `dump` against the literal JSON in `crates/gguf/tests/conformance.rs` and `header` against the first 256 bytes of `fuzz/corpus/parse/minimal`. The synthetic witness sent to `accept` must produce identical JSON. Sending just `SWR1` must give exit 1, empty stdout and `error: invalid witness: truncated` on stderr.
 - `cli-version` prints `scribe <workspace version>` to stdout and exits 0.
 - `cli-help` prints help starting with `Usage: scribe <COMMAND>` for `-h`/`--help`.
 - `cli-noargs` prints the same help with no arguments.
@@ -11,6 +12,7 @@ The `scribe` binary has no commands yet. It prints its version and help, and it 
 
 ## How to get to it (user POV)
 
+- Try `cargo run -p gguf --bin gguf-card -- dump fuzz/corpus/parse/minimal`.
 - Run `cargo run -p cli -- <ARGS>`, or `target/debug/scribe <ARGS>` after `cargo build`.
 
 ## Driving it with verify.sh
@@ -19,8 +21,8 @@ Preconditions:
 
 - `verify.sh doctor` passes.
 
-- **Drive all four.** Run `verify.sh cli`. Each sub-feature prints a `PASS` line, then `RESULT: PASS (cli)`.
-- **Proof.** `cli-*.cmd`, `.stdout`, `.stderr` and `.exit` in the artifacts directory.
+- **Drive both binaries.** Run `verify.sh cli`. Each sub-feature prints a `PASS` line, then `RESULT: PASS (cli)`.
+- **Proof.** `cli-*.cmd`, `.stdout`, `.stderr` and `.exit` in the artifacts directory. `cli-card.stdout` records the integration test result. The test checks both streams and the exit code for each child process.
 
 ## Gotchas
 

@@ -5,7 +5,9 @@
     reason = "test code: a failed unwrap is the test failing"
 )]
 
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 use gguf::card::{json_from_witness, to_json};
 use gguf::{Gguf, GgufFile};
@@ -98,6 +100,46 @@ fn synthetic_gguf_matches_card_literal() {
 fn committed_fuzz_seed_is_the_synthetic_file() {
     let seed = include_bytes!("../../../fuzz/corpus/parse/minimal");
     assert_eq!(seed, synthetic_gguf().as_slice());
+}
+
+#[test]
+fn gguf_card_cli() {
+    let binary = env!("CARGO_BIN_EXE_gguf-card");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/parse/minimal");
+    let bytes = std::fs::read(&path).unwrap();
+    for (command, expected) in [("dump", CARD.as_bytes()), ("header", &bytes[..256])] {
+        let output = Command::new(binary)
+            .arg(command)
+            .arg(&path)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{command}: {output:?}");
+        assert_eq!(output.stdout, expected, "{command}");
+        assert!(output.stderr.is_empty(), "{command}: {output:?}");
+    }
+
+    for (input, code, stdout, stderr) in [
+        (synthetic_witness(), 0, CARD, ""),
+        (
+            b"SWR1".to_vec(),
+            1,
+            "",
+            "error: invalid witness: truncated\n",
+        ),
+    ] {
+        let mut child = Command::new(binary)
+            .arg("accept")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(&input).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        assert_eq!(output.stdout, stdout.as_bytes());
+        assert_eq!(output.stderr, stderr.as_bytes());
+    }
 }
 
 #[test]
