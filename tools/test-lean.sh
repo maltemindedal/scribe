@@ -15,7 +15,7 @@ configured() {
         dir=${dir%/*}
     done
     # A quoted # can precede a key in an inline table.
-    grep -Esv '^[[:space:]]*#' "$@" | grep -Eq "$key|include"
+    grep -hEsv '^[[:space:]]*#' "$@" | grep -Eq "$key|include"
 }
 
 # Supply defaults so -j and --test-threads still take precedence.

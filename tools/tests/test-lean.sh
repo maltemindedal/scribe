@@ -2,7 +2,8 @@
 # Check the runner's environment and argument handling without building.
 set -eu
 runner=$(cd "$(dirname "$0")/.." && pwd)/test-lean.sh
-bin=$(mktemp -d)
+# A directory named after a config key must not affect the scan.
+bin=$(mktemp -d "${TMPDIR:-/tmp}/jobs.XXXXXXXX")
 trap 'rm -f "$bin/cargo" "$bin/getconf" "$bin/nproc" "$bin/config.toml"; rmdir "$bin"' EXIT
 cd "$bin"
 export PATH="$bin:$PATH" CARGO_HOME="$bin"
