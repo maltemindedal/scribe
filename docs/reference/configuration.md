@@ -8,8 +8,26 @@ affect building and testing.
 
 | Variable | Used by | Type | Default | Effect |
 |---|---|---|---|---|
+| `AGENT_TEST_WORKERS` | [`tools/test-lean.sh`](../../tools/test-lean.sh) | Positive decimal integer | Unset | Suggests a job count for Cargo and a thread count for each test binary. |
 | `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs), [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs)), `cargo xtask models fetch`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
 | `SCRIBE_EAGER_READ` | [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs) | Present or absent | Absent | When set to any value, the resident-set test opens the model with `MapOptions { populate: true }`. That prefaults the file inside `open` and the test fails; where it applies is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). `verify.sh model-test` runs the test once with the variable unset, then sets it for one extra run that must fail. |
+
+### `AGENT_TEST_WORKERS`
+
+For [one-off local tests](../../CONTRIBUTING.md#one-off-local-tests), the
+script uses this hint as the default for `CARGO_BUILD_JOBS` and
+`RUST_TEST_THREADS` independently. Existing values win, as do Cargo's
+`-j` and the test harness's `--test-threads` after `--`. To avoid raising
+a configured limit, the script scans Cargo config files in the current
+directory, its ancestors and Cargo home. A mention of `jobs` or
+`RUST_TEST_THREADS` leaves that setting alone. A mention of `include`
+or explicit `--config` disables both hints. The script ignores missing
+or invalid hints and counts above the available CPUs (`nproc`, falling
+back to `getconf _NPROCESSORS_ONLN`). Ordinary Cargo commands ignore the hint.
+
+The runner appends the warning policy to `RUSTFLAGS` (or
+`CARGO_ENCODED_RUSTFLAGS` when set). Pass custom compiler flags there,
+since Cargo gives these variables precedence over config file flags.
 
 ### `SCRIBE_MODELS`
 
@@ -75,6 +93,7 @@ Set in the root [`Cargo.toml`](../../Cargo.toml) and inherited by every crate.
 | `disallowed-methods` in `clippy.toml` | `Vec::with_capacity`, `HashSet::with_capacity` and `HashMap::with_capacity` (a count from a file must not size an allocation; `gguf` has `capped_vec` and `capped_set`), `f64::max`, `f64::min`, `f32::max` and `f32::min` (they drop NaN; use `bench::nan_max` for `f64`, and write the same for `f32`), `str::replace` (it silently does nothing when the pattern is absent; use `split_once`), and `core::mem::transmute`. Each entry's `reason` names the replacement. |
 | `[profile.release]` `lto` | `"fat"` |
 | `[profile.release]` `codegen-units` | `1` |
+| `[profile.lean]` | inherits `test`, with `debug = 0` and `incremental = false` for disposable builds. |
 | `[profile.mutation]` | inherits `release`, with `overflow-checks = true` and `debug-assertions = true`. CI and `verify.sh model-test` build `seeded_header_mutations_do_not_panic` with `--profile mutation`. |
 | `[profile.dev.package.xtask]` `opt-level` | `3` (the xtask hashes multi-gigabyte files) |
 

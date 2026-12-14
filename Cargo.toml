@@ -30,6 +30,12 @@ unimplemented = "deny"
 lto = "fat"
 codegen-units = 1
 
+# Keep disposable tests separate from incremental builds in target/debug.
+[profile.lean]
+inherits = "test"
+debug = 0
+incremental = false
+
 # Release speed for the 3000 header mutations, with the overflow panics
 # and debug_assert! that release turns off.
 [profile.mutation]
