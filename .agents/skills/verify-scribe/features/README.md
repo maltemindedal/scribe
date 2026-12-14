@@ -11,7 +11,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 ## Driving conventions
 
 - Run every step through `.agents/skills/verify-scribe/scripts/verify.sh`.
-- Use one `SCRIBE_VERIFY_RUN` id per verification so all evidence lands in one directory.
+- Concurrent runs get separate private directories by default. To group sequential steps, reuse a `SCRIBE_VERIFY_RUN` id or set `SCRIBE_VERIFY_ARTIFACTS` to a private directory.
 - Treat commands and expected strings as literal.
 
 ## Proof and skip reporting

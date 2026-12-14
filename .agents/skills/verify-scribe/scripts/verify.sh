@@ -3,9 +3,17 @@
 set -uo pipefail
 
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
-RUN_ID="${SCRIBE_VERIFY_RUN:-$(date +%Y%m%d-%H%M%S)}"
-ART="${SCRIBE_VERIFY_ARTIFACTS:-/tmp/scribe-verify/$RUN_ID}"
-mkdir -p "$ART" || exit 1
+umask 077
+if [ -n "${SCRIBE_VERIFY_ARTIFACTS:-}" ]; then
+  ART="$SCRIBE_VERIFY_ARTIFACTS"
+  mkdir -p "$ART" || exit 1
+elif [ -n "${SCRIBE_VERIFY_RUN:-}" ]; then
+  ART="/tmp/scribe-verify/$SCRIBE_VERIFY_RUN"
+  mkdir -p "$ART" || exit 1
+else
+  mkdir -p /tmp/scribe-verify || exit 1
+  ART="$(mktemp -d /tmp/scribe-verify/run.XXXXXXXX)" || exit 1
+fi
 ART="$(cd "$ART" && pwd -P)" || exit 1
 cd "$ROOT" || exit 1
 
@@ -95,6 +103,7 @@ cli() {
 source .agents/skills/verify-scribe/scripts/models.sh || exit 1
 
 fixture() {
+  run artifacts bash .agents/skills/verify-scribe/scripts/test-artifacts.sh || FAILED=1
   # Keep the subshell outside an if/|| list so its errexit checks stay active.
   model_fixture
   if [ "$?" != 0 ]; then FAILED=1; fi
@@ -229,8 +238,7 @@ server() {
 }
 
 cleanup() {
-  # Nothing long-lived is started today. Kill only PIDs this run recorded; never by name.
-  for f in "$ART"/*.pid; do [ -e "$f" ] && kill "$(cat "$f")" 2>/dev/null; rm -f "$f"; done
+  # No services are started. Preserve the command for existing callers.
   echo "cleanup done; evidence kept in $ART"
 }
 

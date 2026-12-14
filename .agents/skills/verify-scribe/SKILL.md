@@ -42,7 +42,7 @@ Feature recipes are in [`features/README.md`](features/README.md).
 
 ## Evidence
 
-Artifacts go to `$SCRIBE_VERIFY_ARTIFACTS`, default `/tmp/scribe-verify/<run-id>`. Set `SCRIBE_VERIFY_RUN=<id>` to keep several steps in one directory. Each drive writes `<name>.cmd`, `<name>.stdout`, `<name>.stderr` and `<name>.exit`. `test.summary` collects the `test result:` lines.
+Each invocation creates a private directory under `/tmp/scribe-verify/` with `mktemp -d` and uses `umask 077`. Set `SCRIBE_VERIFY_RUN=<id>` to reuse `/tmp/scribe-verify/<id>` across sequential steps. An explicit `SCRIBE_VERIFY_ARTIFACTS` directory takes precedence. Each drive writes `<name>.cmd`, `<name>.stdout`, `<name>.stderr` and `<name>.exit`. `test.summary` collects the `test result:` lines.
 
 Proof standards:
 
@@ -53,8 +53,8 @@ Proof standards:
 
 ## Cleanup
 
-`verify.sh cleanup` kills only the PIDs this run wrote to `$ART/*.pid` (none today), never anything by name. It never deletes the artifacts directory. Downloaded models are kept on purpose because they are a pinned, verified cache. Delete a scratch `SCRIBE_MODELS` directory yourself if you created one.
+`verify.sh cleanup` reports the evidence directory. The verifier starts no services and leaves files and processes alone. Downloaded models are kept on purpose because they are a pinned, verified cache. Delete a scratch `SCRIBE_MODELS` directory yourself if you created one.
 
 ## Helpers
 
-- `scripts/verify.sh` is the entry point. It sources `scripts/models.sh` for model checks.
+- `scripts/verify.sh` is the entry point. It sources `scripts/models.sh` for model checks. The fixture step also runs `scripts/test-artifacts.sh` to check concurrent runs, directory overrides and cleanup.

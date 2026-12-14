@@ -20,7 +20,7 @@ Preconditions:
 - None today.
 
 - **Stub.** Run `verify.sh server`. It prints `SKIP server: not implemented yet (issue #36)` and writes `server.skip`.
-- **When #36 lands.** The stub prints `FAIL server code exists now`. Replace it with these steps: launch on a free port (pass `--port`, never a fixed shared one), write the PID to `$ART/server.pid` so `cleanup` kills only that process, poll `/health` until it returns 200, then `curl` each route and save the response bodies.
+- **When #36 lands.** The stub prints `FAIL server code exists now`. Replace it with these steps: launch on a free port (pass `--port`, never a fixed shared one), poll `/health` until it returns 200, then `curl` each route and save the response bodies. Have the launching shell stop and reap its own child on exit.
 
 ## Gotchas
 

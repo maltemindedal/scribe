@@ -107,8 +107,10 @@ EOF
   fetch second "$second"
   check_fetch fixture-second "$second" "$pins" warm
   target="$(readlink "$first/abc.bin")"
-  [[ "$target" == "$cache"/*/abc.bin && "$(readlink "$second/abc.bin")" == "$target" ]]
-  [[ -f "$target" && ! -L "$target" ]]
+  [[ "$target" == "$cache"/*/abc.bin ]] || exit 1
+  [ "$(readlink "$second/abc.bin")" = "$target" ]
+  [ -f "$target" ]
+  [ ! -L "$target" ]
   ls -ld "$target" | grep -q '^-r--------'
   cmp "$tmp/good" "$target"
 
