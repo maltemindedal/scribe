@@ -28,6 +28,9 @@ expected output.
 
 ## Verification commands
 
+For a read-only list of focused checks, run `python3 -I tools/verify_plan.py origin/main`.
+See [Verify a change](docs/guides/verification.md) for setup and evidence.
+
 CI runs these on `ubuntu-latest` (x86-64) and `macos-latest` (arm64) for every
 pull request and every push to `main`
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run them before

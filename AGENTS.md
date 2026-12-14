@@ -92,6 +92,9 @@ in `.agents/skills/` and its link in `.claude/skills/`.
 
 ### Verification
 
+Use [Verify a change](docs/guides/verification.md) to plan focused checks
+with `python3 -I tools/verify_plan.py origin/main`.
+
 `.agents/skills/verify-scribe/` drives the build, tests, CLI and model fetch and
 saves evidence under `/tmp/scribe-verify/`. Run
 `.agents/skills/verify-scribe/scripts/verify.sh all` before claiming a change
