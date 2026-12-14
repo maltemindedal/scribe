@@ -15,6 +15,7 @@ The ignored test `stories260k_every_header_prefix_is_an_error` checks that `stor
 ## Sub-features
 
 - `parse-qwen3` runs `parses_qwen3_0_6b_q8_0`, which reports `ok`.
+- `tensor_bytes_over_every_qwen3_tensor_is_a_lookup` checks the 310 lookups and their combined byte count.
 - `resident-qwen3` runs `open_qwen3_does_not_resident_the_file`, which reports `ok` and prints the `rss ` line.
 - `resident-qwen3-eager` runs that same test with `SCRIBE_EAGER_READ=1`. The test opens with `MapOptions { populate: true }`. That prefaults the file inside `open`, the resident-set assertion fails, and the process exits non-zero. Where the flag does nothing (see `crates/mapfile/src/lib.rs`), the test reads the mapping `open` returned and the same assertion fails.
 - `card-goldens` runs `card_matches_committed_goldens`, which reports `ok`.
@@ -32,8 +33,8 @@ Preconditions:
 
 - `verify.sh models` passed, so the four CI GGUF files are in the models directory.
 
-- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, and `PASS eager populate of the model file fails the resident-set check`.
-- **Proof.** `model-test.stdout`, `model-test.rss`, and `model-test-eager.exit` in the artifacts directory. `model-test.rss` is the `rss ` line. `model-test-eager.exit` is not 0.
+- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS card_matches_committed_goldens passes`, `PASS mutation test passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, and `PASS eager populate of the model file fails the resident-set check`.
+- **Proof.** `model-test.stdout`, `model-test-mutation.stdout`, `model-test.rss`, and `model-test-eager.exit` in the artifacts directory. `model-test.rss` is the `rss ` line. `model-test-eager.exit` is not 0.
 
 ## Gotchas
 
