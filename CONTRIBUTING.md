@@ -52,6 +52,24 @@ Tests that need model files are `#[ignore]`, so `cargo test` skips them. See
 CI never measures performance
 ([ADR 0002](docs/architecture/decisions/0002-correctness-only-ci.md)).
 
+### One-off local tests
+
+For a disposable checkout, run a focused test from the workspace root with
+[`tools/test-lean.sh`](tools/test-lean.sh). Set
+[`AGENT_TEST_WORKERS`](docs/reference/configuration.md#agent_test_workers)
+only when sharing the machine with other builds.
+
+```sh
+tools/test-lean.sh --locked -p gguf --test strictness
+AGENT_TEST_WORKERS=2 tools/test-lean.sh --locked -p gguf --test strictness
+```
+
+The script runs `cargo test --profile lean` with warnings denied. It keeps
+debug assertions and overflow checks, but omits debug information and
+incremental state. It builds in `target/lean`, so switching from a warm
+`target/debug` costs another build. Use ordinary `cargo test` for repeated
+edits and debugging. Run the full verification commands above before a PR.
+
 ## Test layout
 
 | Location | Scope |
