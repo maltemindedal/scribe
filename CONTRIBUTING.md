@@ -16,11 +16,11 @@ Install Git and [rustup](https://rustup.rs), then clone and build:
 git clone https://github.com/maltemindedal/scribe
 cd scribe
 rustup toolchain install
-cargo build --workspace
+cargo build --locked --workspace
 ```
 
 `rustup toolchain install` with no arguments installs the toolchain pinned in
-[`rust-toolchain.toml`](rust-toolchain.toml) (Rust 1.99 with `rustfmt` and
+[`rust-toolchain.toml`](rust-toolchain.toml) (Rust 1.99.1 with `rustfmt` and
 `clippy`). `gguf` depends on `kernels` and on `mapfile`, and `mapfile`
 depends on `memmap2`. The first build downloads `memmap2` and `libc`.
 [Getting started](docs/getting-started.md) walks through each step with the
@@ -28,29 +28,71 @@ expected output.
 
 ## Verification commands
 
-CI runs these on `ubuntu-latest` (x86-64) and `macos-latest` (arm64) for every
-pull request and every push to `main`
-([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). Run them before
-opening a pull request:
+Use [verify-scribe](.agents/skills/verify-scribe/SKILL.md) from the repository root.
 
 ```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+verify=.agents/skills/verify-scribe/scripts/verify.sh
+cargo fetch --locked
+"$verify" all
+"$verify" models  # once per checkout if the CI files are missing
+"$verify" pr
 ```
 
-CI also sets `RUSTFLAGS=-D warnings`, so any compiler warning fails the
-build. To reproduce CI exactly:
+After provisioning Rust and Cargo dependencies, `all` works offline. It
+runs workspace tests, real CLI checks, isolated fixtures and the server
+stub. Report the expected server skip until #36 lands. It omits formatting,
+Clippy, warnings enforcement, model downloads, real-model tests, Python
+conformance and llama.cpp.
+
+**Before opening a PR, run `pr`.** It requires the four local CI files
+(about 810 MB). See [model setup](MODELS.md) to reuse verified downloads.
+A missing file, missing test result or unexpected skip fails verification.
+[CI](.github/workflows/ci.yml) runs the same phases on x86-64 Linux and
+arm64 macOS for PRs and pushes to main, with warnings denied and locked builds.
+
+1. `ci-checks` runs formatting, Clippy, workspace tests, CLI checks and
+   the isolated fetch and evidence fixtures. Run `"$verify" model-fixture`
+   to check the verifier without models.
+2. After these pass, CI restores its model cache. `ci-models` can fetch
+   missing files. Both it and local `pr` verify hashes and reuse, require
+   all six GGUF results including the optimized mutation run, and check
+   residency with a failing eager-read control. For focused commands see
+   [Running the model tests](docs/guides/running-the-model-tests.md).
+
+The merge-method check runs separately. The verifier prints its private
+evidence path. Report failures and skips, including which platform you ran.
+
+## Scheduled checks
+
+The [weekly workflow](.github/workflows/scheduled.yml) checks correctness
+on standard Linux runners. It records versions, seeds and diagnostics in
+job logs. It uploads no artifacts and uses no model cache. Performance
+stays off shared CI under [ADR 0002](docs/architecture/decisions/0002-correctness-only-ci.md).
+
+- Test current stable with `RUSTUP_TOOLCHAIN=stable RUSTFLAGS="-D warnings" "$verify" test`.
+- With the workflow's dated nightly, run `cargo miri test --locked -p kernels --lib`
+  for block casts. For bounded fuzzing, use the workflow's cargo-fuzz command
+  and a fresh corpus containing only `fuzz/corpus/parse/minimal`. Seed 94001
+  runs for up to 100,000 inputs or 120 seconds.
+- In a fresh checkout with CMake, C++17 and
+  [gguf 0.19.0](tools/requirements-gguf.txt) installed, repeat the sequence
+  below. `oracle` checks the Qwen card independently, then runs the pinned
+  llama.cpp reference with generated inputs, including self-comparison,
+  perturbation and a deterministic rerun. It uses a local Qwen file or
+  fetches that pin into private scratch space. It excludes tiny-llamas
+  and the committed reference inputs pending [#91](https://github.com/maltemindedal/scribe/issues/91).
+  Full local `conformance` and `reference` remain optional.
+- Run `cargo audit` and `cargo audit --file fuzz/Cargo.lock` with the pinned
+  cargo-audit version. The licence job diffs Cargo metadata against the
+  [declared licences](.github/rust-licences.tsv). Review changes before
+  updating this inventory. It records declarations only and grants no permissions.
 
 ```sh
-RUSTFLAGS="-D warnings" cargo test --workspace
+"$verify" test
+"$verify" oracle
+cargo run --locked -p xtask -- docs-check
+"$verify" test
 ```
-
-Tests that need model files are `#[ignore]`, so `cargo test` skips them. See
-[Running the model tests](docs/guides/running-the-model-tests.md).
-
-CI never measures performance
-([ADR 0002](docs/architecture/decisions/0002-correctness-only-ci.md)).
 
 ## Test layout
 

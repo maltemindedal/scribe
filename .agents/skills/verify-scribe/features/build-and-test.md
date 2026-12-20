@@ -6,8 +6,8 @@ A contributor builds every crate and runs the unit tests with the pinned toolcha
 
 - `all` runs workspace tests, CLI checks, the offline model fixture and the server stub.
 - `pr` adds formatting, Clippy, warnings as errors, real CI model validation and the ignored GGUF tests.
-- `build` runs `cargo build --workspace` and exits 0.
-- `test` runs `cargo test --workspace`, where every `test result:` line is `ok`.
+- `build` runs `cargo build --locked --workspace` and exits 0.
+- `test` runs `cargo test --locked --workspace`, where every `test result:` line is `ok`.
 
 ## How to get to it (user POV)
 
@@ -17,7 +17,7 @@ A contributor builds every crate and runs the unit tests with the pinned toolcha
 
 Preconditions:
 
-- `verify.sh doctor` passes.
+- `verify.sh doctor` passes. Run `cargo fetch --locked` once before offline `all`. Expect only the server skip in `all`.
 
 - **Build.** Run `verify.sh build`. The output shows `[build] exit=0`.
 - **Test.** Run `verify.sh test`. The output shows `PASS all <N> test result lines are ok` and a count such as `N passed, 7 ignored`.
@@ -26,5 +26,5 @@ Preconditions:
 
 ## Gotchas
 
-- Only `pr` sets `RUSTFLAGS=-D warnings` and runs `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings`. It covers the host platform. CI still checks both architectures and the separate PR metadata workflow checks the merge method.
+- `pr` and its two CI phases set `RUSTFLAGS=-D warnings` and the first phase runs `cargo fmt --all --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings`. It covers the host platform. CI still checks both architectures and the separate PR metadata workflow checks the merge method.
 - Exactly seven tests are ignored on purpose. Six need the CI GGUF files under `models/` or `$SCRIBE_MODELS`. One needs llama.cpp reference dumps (see `features/llama-cpp-reference.md`).

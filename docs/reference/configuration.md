@@ -35,15 +35,13 @@ assertion fails. Where the flag does nothing (see
 the variable unset to run the test for real. `verify.sh model-test` sets it
 for one extra run and requires that run to fail.
 
-### CI-only variables
+### Verification
 
-The CI workflow ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml))
-sets these for every job. Set them locally to reproduce CI exactly.
-
-| Variable | CI value | Effect |
-|---|---|---|
-| `RUSTFLAGS` | `-D warnings` | Compiler warnings fail the build. |
-| `CARGO_TERM_COLOR` | `always` | Coloured Cargo output in logs. |
+[verify-scribe](../../.agents/skills/verify-scribe/SKILL.md) sets
+`RUSTFLAGS=-D warnings` in `pr`, both CI phases and `oracle`. It clears
+`CARGO_ENCODED_RUSTFLAGS` in these modes. `all` sets `CARGO_NET_OFFLINE=true`.
+Run `cargo fetch --locked` once first. The verifier normalizes a relative
+`SCRIBE_MODELS` against the workspace root.
 
 ## Toolchain
 
@@ -52,7 +50,7 @@ components rustup installs:
 
 | Key | Value |
 |---|---|
-| `channel` | `1.99` |
+| `channel` | `1.99.1` |
 | `components` | `rustfmt`, `clippy` |
 
 ## Workspace settings
@@ -67,7 +65,7 @@ Set in the root [`Cargo.toml`](../../Cargo.toml) and inherited by every crate.
 | `license` | `MIT` |
 | `publish` | `false` |
 | `members` | `crates/*` |
-| `exclude` | `research`, `fuzz` (`research/` holds imported artifacts, `fuzz/` is the cargo-fuzz harness; CI builds neither) |
+| `exclude` | `research`, `fuzz` (`research/` holds imported artifacts, `fuzz/` is the cargo-fuzz harness; only the scheduled workflow builds the harness) |
 | Lint `unsafe_code` | `forbid`. `kernels` and `mapfile` are the exceptions: they don't inherit the workspace lints and repeat every other lint in their own `[lints]` tables. `crates/xtask/tests/lint_policy.rs` checks each member's manifest. |
 | Lint `unsafe_op_in_unsafe_fn` | `deny` |
 | Lint group `clippy::all` | `warn` |

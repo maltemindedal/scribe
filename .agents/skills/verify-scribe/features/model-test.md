@@ -33,8 +33,8 @@ Preconditions:
 
 - `verify.sh models` passed, so the four CI GGUF files are in the models directory.
 
-- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS card_matches_committed_goldens passes`, `PASS mutation test passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, and `PASS eager populate of the model file fails the resident-set check`.
-- **Proof.** `model-test.stdout`, `model-test-mutation.stdout`, `model-test.rss`, and `model-test-eager.exit` in the artifacts directory. `model-test.rss` is the `rss ` line. `model-test-eager.exit` is not 0.
+- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, and `PASS eager populate of the model file fails the resident-set check`.
+- **Proof.** `model-test.stdout`, `model-test-mutation.stdout`, `model-test.rss`, and `model-test-eager.exit` in the artifacts directory. `model-test.rss` is the `rss ` line. `model-test-eager.exit` is 101. The transcript must identify the failed resident test and the VmRSS growth assertion.
 
 ## Gotchas
 

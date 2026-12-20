@@ -3,7 +3,7 @@
 # activations and all-position logits for fixed token ids, plus
 # llama-perplexity's own KL-divergence numbers on text.txt.
 #
-# Usage: tools/llama.cpp/run.sh [model-stem ...]
+# Usage: tools/llama.cpp/run.sh [--inputs DIR] [model-stem ...]
 #   default models: stories15M-q8_0 Qwen3-0.6B-Q8_0 (fetch them with `cargo xtask models fetch`)
 #   LENGTHS="1 17 128" sets the sequence lengths (token ids from tools/llama.cpp/tokens/).
 # Output: $SCRIBE_MODELS/reference/llama.cpp/<model>/<len>/ (default models/), each with
@@ -12,6 +12,9 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Scheduled controls supply generated text.txt and tokens/ in a private directory.
+INPUTS="$HERE"
+if [ "${1:-}" = --inputs ]; then INPUTS="$2"; shift 2; fi
 ROOT="$(cd "$HERE/../.." && pwd)"
 MODELS="${SCRIBE_MODELS:-$ROOT/models}"
 OUT="$MODELS/reference/llama.cpp"
@@ -31,7 +34,7 @@ for model in "$@"; do
   gguf="$MODELS/$model.gguf"
   [ -f "$gguf" ] || { echo "error: $gguf not found; run cargo xtask models fetch" >&2; exit 1; }
   for len in $LENGTHS; do
-    ids="$HERE/tokens/$model-$len.txt"
+    ids="$INPUTS/tokens/$model-$len.txt"
     [ -f "$ids" ] || { echo "error: no token ids $ids" >&2; exit 1; }
     dir="$OUT/$model/$len"
     rm -rf "$dir" "$dir.log"; mkdir -p "$(dirname "$dir")"  # scribe-dump creates $dir
@@ -48,7 +51,7 @@ for model in "$@"; do
   # expected mean KLD is 0. Comparing another build or quantisation uses the same base.
   kdir="$OUT/$model/kld"
   rm -rf "$kdir"; mkdir -p "$kdir"
-  "$BIN/llama-perplexity" -m "$gguf" -f "$HERE/text.txt" -c 128 -b 128 "${LLAMA_ARGS[@]}" \
+  "$BIN/llama-perplexity" -m "$gguf" -f "$INPUTS/text.txt" -c 128 -b 128 "${LLAMA_ARGS[@]}" \
     --kl-divergence-base "$kdir/base.kld" > "$kdir/base.log" 2>&1 || { tail -20 "$kdir/base.log" >&2; exit 1; }
   "$BIN/llama-perplexity" -m "$gguf" -c 128 -b 128 "${LLAMA_ARGS[@]}" \
     --kl-divergence-base "$kdir/base.kld" --kl-divergence > "$kdir/self.log" 2>&1 || { tail -20 "$kdir/self.log" >&2; exit 1; }

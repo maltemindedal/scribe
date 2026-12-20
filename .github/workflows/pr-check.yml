@@ -10,26 +10,25 @@ concurrency:
   group: pr-check-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
+permissions:
+  contents: read
 
 jobs:
   merge-method:
     timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
 
       - run: rustup toolchain install && rustup show active-toolchain
-
-      - uses: Swatinem/rust-cache@v2
 
       - name: Merge method
         env:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: >
-          cargo xtask pr-check
+          cargo run --locked -p xtask -- pr-check
           --base ${{ github.event.pull_request.base.sha }}
           --head ${{ github.event.pull_request.head.sha }}

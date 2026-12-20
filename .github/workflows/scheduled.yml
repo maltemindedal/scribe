@@ -1,0 +1,108 @@
+name: Scheduled correctness
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scheduled-correctness
+  cancel-in-progress: true
+
+jobs:
+  stable:
+    if: github.repository == 'maltemindedal/scribe' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - name: Current stable workspace
+        env:
+          RUSTUP_TOOLCHAIN: stable
+          RUSTFLAGS: -D warnings
+        run: |
+          .agents/skills/verify-scribe/scripts/verify.sh doctor
+          .agents/skills/verify-scribe/scripts/verify.sh test
+
+  nightly:
+    if: github.repository == 'maltemindedal/scribe' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-11-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal -c miri,rust-src
+          rustc -vV
+      - name: Miri for pure Rust block casts
+        run: cargo miri test --locked -p kernels --lib
+      - name: Bounded GGUF parse fuzzing
+        run: |
+          cargo install --locked cargo-fuzz --version 0.13.2
+          cargo fuzz --version
+          cargo fetch --locked --manifest-path fuzz/Cargo.toml
+          corpus=$(mktemp -d)
+          cp fuzz/corpus/parse/minimal "$corpus/"
+          echo "parse seed=94001, synthetic corpus, 120s maximum"
+          CARGO_NET_OFFLINE=true cargo fuzz run parse "$corpus" -- \
+            -seed=94001 -rss_limit_mb=512 -timeout=10 -max_total_time=120 -runs=100000
+          git diff --exit-code -- fuzz/Cargo.lock
+
+  reference:
+    if: github.repository == 'maltemindedal/scribe' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      VERIFY: .agents/skills/verify-scribe/scripts/verify.sh
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Clean workspace
+        run: '"$VERIFY" test'
+      - name: Independent Qwen card and pinned llama.cpp controls
+        run: |
+          python3 -m venv "$RUNNER_TEMP/gguf"
+          source "$RUNNER_TEMP/gguf/bin/activate"
+          python3 -m pip install -r tools/requirements-gguf.txt
+          "$VERIFY" oracle
+      - name: Recheck docs and workspace with llama.cpp present
+        if: ${{ !cancelled() }}
+        run: |
+          cargo run --locked -p xtask -- docs-check
+          "$VERIFY" test
+
+  dependencies:
+    if: github.repository == 'maltemindedal/scribe' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install && rustc -vV
+      - name: Review changes to declared dependency licences
+        shell: bash
+        run: |
+          for manifest in Cargo.toml fuzz/Cargo.toml; do
+            cargo metadata --locked --format-version 1 --manifest-path "$manifest" |
+              jq -r '.packages[] | select(.source != null) | [.name, .license // "MISSING"] | @tsv'
+          done | LC_ALL=C sort -u > "$RUNNER_TEMP/licences.tsv"
+          cat "$RUNNER_TEMP/licences.tsv"
+          diff -u .github/rust-licences.tsv "$RUNNER_TEMP/licences.tsv"
+      - name: Audit both lockfiles
+        if: ${{ !cancelled() }}
+        run: |
+          cargo install --locked cargo-audit --version 0.23.0
+          cargo audit
+          cargo audit --file fuzz/Cargo.lock

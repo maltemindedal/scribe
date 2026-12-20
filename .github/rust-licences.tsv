@@ -1,0 +1,11 @@
+arbitrary	MIT OR Apache-2.0
+cc	MIT OR Apache-2.0
+cfg-if	MIT OR Apache-2.0
+find-msvc-tools	MIT OR Apache-2.0
+getrandom	MIT OR Apache-2.0
+jobserver	MIT OR Apache-2.0
+libc	MIT OR Apache-2.0
+libfuzzer-sys	(MIT OR Apache-2.0) AND NCSA
+memmap2	MIT OR Apache-2.0
+r-efi	MIT OR Apache-2.0 OR LGPL-2.1-or-later
+shlex	MIT OR Apache-2.0
