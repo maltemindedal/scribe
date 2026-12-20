@@ -57,6 +57,8 @@ const PLATFORM_WORDS: &[&str] = &[
 const COMPLETE_FILES: &[&str] = &["AGENTS.md", "docs/architecture/overview.md"];
 
 const SKIP_DIRS: &[&str] = &["target", "research", "models"];
+// Only the checkout and build output from tools/llama.cpp/build.sh.
+const SKIP_PATHS: &[&str] = &["tools/llama.cpp/src", "tools/llama.cpp/build"];
 const HISTORICAL_DIR: &str = "docs/architecture/decisions/";
 const READ_EXTENSIONS: &[&str] = &["md", "rs", "sh", "toml", "lock"];
 
@@ -87,14 +89,16 @@ fn load(root: &Path) -> Result<Vec<SourceFile>, String> {
 fn walk(dir: &Path, root: &Path, out: &mut Vec<SourceFile>) -> Result<(), String> {
     let io = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
     for entry in fs::read_dir(dir).map_err(|e| io(dir, e))? {
-        let path = entry.map_err(|e| io(dir, e))?.path();
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        if path.is_dir() {
+        let entry = entry.map_err(|e| io(dir, e))?;
+        let path = entry.path();
+        let rel = path.strip_prefix(root).unwrap_or(&path);
+        let kind = entry.file_type().map_err(|e| io(&path, e))?;
+        if kind.is_dir() {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
             let hidden = name.starts_with('.') && name != ".agents";
-            if !hidden && !SKIP_DIRS.contains(&name.as_str()) {
+            let excluded = SKIP_PATHS.iter().any(|p| rel == Path::new(p));
+            if !hidden && !SKIP_DIRS.contains(&name.as_ref()) && !excluded {
                 walk(&path, root, out)?;
             }
             continue;
@@ -103,11 +107,10 @@ fn walk(dir: &Path, root: &Path, out: &mut Vec<SourceFile>) -> Result<(), String
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| READ_EXTENSIONS.contains(&e));
-        if !wanted {
+        if !kind.is_file() || !wanted {
             continue;
         }
         let text = fs::read_to_string(&path).map_err(|e| io(&path, e))?;
-        let rel = path.strip_prefix(root).unwrap_or(&path);
         out.push(SourceFile {
             path: rel.to_string_lossy().into_owned(),
             text,
@@ -587,6 +590,51 @@ mod tests {
 
     fn tree<'a>(doc: &'a str, doc_path: &'a str) -> Vec<SourceFile> {
         files(&[OWNER, GGUF, KERNELS, MAPFILE, LOCK, (doc_path, doc)])
+    }
+
+    #[test]
+    fn walk_checks_project_docs_but_skips_reference_trees_and_symlinks() {
+        let tmp = std::env::temp_dir().join(format!("xtask-docs-{}", std::process::id()));
+        fs::create_dir(&tmp).unwrap();
+        let root = tmp.join("repo");
+        let write = |path: &str, text: &str| {
+            let file = root.join(path);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        };
+        write(OWNER.0, OWNER.1);
+        let bad = "On Linux, `MAP_POPULATE` prefaults.\n";
+        let imported = "tools/llama.cpp/src/ggml/README.md";
+        write(imported, bad);
+        write("tools/llama.cpp/build/README.md", bad);
+
+        let outside = tmp.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("README.md"), bad).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("linked")).unwrap();
+        std::os::unix::fs::symlink(outside.join("README.md"), root.join("link.md")).unwrap();
+        let external = run(&root);
+
+        let sibling = "tools/llama.cpp/README.md";
+        fs::rename(root.join(imported), root.join(sibling)).unwrap();
+        write(".agents/skills/new/SKILL.md", bad);
+        write("docs/build/new.md", bad);
+        let findings = check(&load(&root).unwrap());
+        fs::remove_dir_all(tmp).unwrap();
+
+        assert_eq!(external, Ok(()));
+        let locations: Vec<_> = findings
+            .iter()
+            .map(|f| f.split_once(": ").unwrap().0)
+            .collect();
+        assert_eq!(
+            locations,
+            [
+                ".agents/skills/new/SKILL.md:1",
+                "docs/build/new.md:1",
+                "tools/llama.cpp/README.md:1",
+            ]
+        );
     }
 
     #[test]

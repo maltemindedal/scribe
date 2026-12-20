@@ -100,8 +100,12 @@ which still runs locally
 ([Running the model tests](../guides/running-the-model-tests.md)).
 
 `cargo xtask docs-check`, which `cargo test --workspace` also runs, compares
-prose with the code. Each fact that depends on the target platform is stated
-in one file, and other files link to it. Sentences about crate dependencies
+prose with the code. It reads untracked files and `.agents/`, skips symlinks,
+and excludes the reference checkout and build output at `tools/llama.cpp/src/`
+and `tools/llama.cpp/build/`.
+
+Each platform-specific fact is stated in one file, and other files link
+to it. Sentences about crate dependencies
 match `Cargo.toml` and `Cargo.lock`, and counts of ignored tests match the
 `#[ignore` attributes. The rules and the owner table are in
 [`crates/xtask/src/docs.rs`](../../crates/xtask/src/docs.rs).
