@@ -26,8 +26,8 @@ b="$(directory "$scratch/second")"
 [ -d "$a" ]
 [ -d "$b" ]
 [ "$a" != "$b" ]
-ls -ld "$a" | grep -q '^drwx------'
-ls -ld "$b" | grep -q '^drwx------'
+[[ "$(ls -ld "$a")" == drwx------* ]]
+[[ "$(ls -ld "$b")" == drwx------* ]]
 
 # Reuse one run by ID, then make sure an explicit directory takes precedence.
 export SCRIBE_VERIFY_RUN="${a##*/}"
@@ -36,7 +36,7 @@ cleanup > "$scratch/first"
 export SCRIBE_VERIFY_ARTIFACTS="$b/explicit directory"
 cleanup > "$scratch/second"
 [ "$(directory "$scratch/second")" = "$SCRIBE_VERIFY_ARTIFACTS" ]
-ls -ld "$SCRIBE_VERIFY_ARTIFACTS" | grep -q '^drwx------'
+[[ "$(ls -ld "$SCRIBE_VERIFY_ARTIFACTS")" == drwx------* ]]
 printf 'unrelated\n' > "$SCRIBE_VERIFY_ARTIFACTS/unrelated.pid"
 cleanup > "$scratch/second"
 [ "$(directory "$scratch/second")" = "$SCRIBE_VERIFY_ARTIFACTS" ]

@@ -33,6 +33,17 @@ run() {
   "$@" > "$ART/$name.stdout" 2> "$ART/$name.stderr" || rc=$?
   echo "$rc" > "$ART/$name.exit"
   echo "[$name] exit=$rc  ($ART/$name.*)"
+  # Hosted runners are ephemeral. Print build diagnostics and test names,
+  # keeping model contents, generated cards and reference logs private.
+  if [ "$rc" != 0 ]; then
+    case "$name" in
+      fmt) head -80 "$ART/$name.stdout" ;;
+      clippy|build|fixture-build|oracle-build|artifacts|evidence) tail -60 "$ART/$name.stderr" ;;
+      test|cli-card|model-test|model-test-mutation)
+        grep -E '^test .* FAILED$' "$ART/$name.stdout" || true
+        tail -40 "$ART/$name.stderr" ;;
+    esac
+  fi
   return "$rc"
 }
 
@@ -49,17 +60,39 @@ doctor() {
   echo "repo: $ROOT @ $(git rev-parse --short HEAD) ($(git rev-parse --abbrev-ref HEAD))"
   echo "arch: $(uname -m)"
   command -v cargo >/dev/null || { echo "  FAIL cargo not on PATH"; return 1; }
-  local rv; rv="$(rustc --version)"; echo "rustc: $rv"
+  run rustc rustc -vV || return 1
+  local rv; rv="$(head -1 "$ART/rustc.stdout")"
+  cat "$ART/rustc.stdout"
+  echo "target: ${CARGO_BUILD_TARGET:-$(sed -n 's/^host: //p' "$ART/rustc.stdout")}" | tee "$ART/target"
   local ver="${rv#rustc }"; ver="${ver%% *}"; local maj="${ver%%.*}" min; min="${ver#*.}"; min="${min%%.*}"
   (( maj > 1 || (maj == 1 && min >= 99) )) && echo "  PASS toolchain >= 1.99 (pinned in rust-toolchain.toml)" || { echo "  FAIL toolchain $ver is older than 1.99"; return 1; }
   command -v curl >/dev/null && echo "  PASS curl present ($(curl --version | head -1 | cut -d' ' -f2), needs >= 7.71 for models fetch)" || echo "  WARN curl missing: models fetch will fail"
-  echo "models dir: ${SCRIBE_MODELS:-$ROOT/models} ($(ls "${SCRIBE_MODELS:-$ROOT/models}" 2>/dev/null | grep -c . ) files)"
+  local dir="${SCRIBE_MODELS:-$ROOT/models}" file count=0
+  for file in "$dir"/*; do
+    if [ -f "$file" ]; then count=$((count+1)); fi
+  done
+  echo "models dir: $dir ($count files)"
 }
 
-build() { run build cargo build --workspace; }
+MODEL_TESTS=(
+  parses_qwen3_0_6b_q8_0 tensor_bytes_over_every_qwen3_tensor_is_a_lookup
+  open_qwen3_does_not_resident_the_file card_matches_committed_goldens
+  stories260k_every_header_prefix_is_an_error
+)
+MUTATION=seeded_header_mutations_do_not_panic
+KLD=llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy
+
+build() { run build cargo build --locked --workspace; }
 
 test_ws() {
-  run test cargo test --workspace --no-fail-fast || FAILED=1
+  run test cargo test --locked --workspace --no-fail-fast || FAILED=1
+  printf '%s\n' "${MODEL_TESTS[@]}" "$MUTATION" "$KLD" | sort > "$ART/expected-ignored"
+  awk '/^test .* \.\.\. ignored/ {print $2}' "$ART/test.stdout" | sort > "$ART/ignored"
+  echo "ignored in workspace run:"
+  cat "$ART/ignored"
+  if ! diff -u "$ART/expected-ignored" "$ART/ignored"; then
+    echo "  FAIL unexpected skip or missing ignored test"; FAILED=1
+  fi
   grep -E "^test result:" "$ART/test.stdout" > "$ART/test.summary"
   local total bad; total="$(wc -l < "$ART/test.summary")"; bad="$(grep -vc "^test result: ok" "$ART/test.summary")"
   if [ "$total" -gt 0 ] && [ "$bad" -eq 0 ] && [ "$(cat "$ART/test.exit")" = 0 ]; then echo "  PASS all $total test result lines are ok"; else echo "  FAIL $bad of $total test result lines are not ok (exit $(cat "$ART/test.exit"))"; FAILED=1; fi
@@ -96,7 +129,7 @@ cli() {
   { printf "error: unknown command 'foo'\n\n"; cat "$ART/cli-help.stdout"; echo; } > "$ART/unknown.expected"
   diff -u "$ART/unknown.expected" "$ART/cli-unknown.stderr" || FAILED=1
 
-  run cli-card cargo test -p gguf --test conformance -- --exact gguf_card_cli || FAILED=1
+  run cli-card cargo test --locked -p gguf --test conformance -- --exact gguf_card_cli || FAILED=1
   expect "gguf-card fixture passes" "$ART/cli-card.stdout" '^test gguf_card_cli \.\.\. ok$'
 }
 
@@ -104,63 +137,87 @@ source .agents/skills/verify-scribe/scripts/models.sh || exit 1
 
 fixture() {
   run artifacts bash .agents/skills/verify-scribe/scripts/test-artifacts.sh || FAILED=1
+  run evidence bash .agents/skills/verify-scribe/scripts/test-evidence.sh "$ART" || FAILED=1
   # Keep the subshell outside an if/|| list so its errexit checks stay active.
   model_fixture
   if [ "$?" != 0 ]; then FAILED=1; fi
 }
 
-pr() {
-  doctor || { FAILED=1; return; }
-  export RUSTFLAGS="-D warnings"
-  unset CARGO_ENCODED_RUSTFLAGS
+# CI restores the model cache between these phases. Local pr requires
+# models already on disk, while ci-models may fill a cold cache.
+pr_checks() {
   run fmt cargo fmt --all --check || FAILED=1
-  run clippy cargo clippy --workspace --all-targets -- -D warnings || FAILED=1
+  run clippy cargo clippy --locked --workspace --all-targets -- -D warnings || FAILED=1
   test_ws
   cli
   fixture
-  [ "$FAILED" = 0 ] || return
-  SCRIBE_VERIFY_SET=ci models pr || { FAILED=1; return; }
+}
+
+pr_models() {
+  SCRIBE_VERIFY_SET=ci models "$1" || { FAILED=1; return; }
   model_test
+}
+
+required() {
+  doctor || { FAILED=1; return; }
+  export RUSTFLAGS="-D warnings"
+  unset CARGO_ENCODED_RUSTFLAGS
+  case "$1" in
+    pr) pr_checks; if [ "$FAILED" = 0 ] && [ "$SKIPPED" = 0 ]; then pr_models pr; fi ;;
+    ci-checks) pr_checks ;;
+    ci-models) pr_models ci ;;
+    oracle) oracle || FAILED=1 ;;
+  esac
+  if [ "$SKIPPED" != 0 ]; then echo "  FAIL unexpected skip in $1"; FAILED=1; fi
 }
 
 model_test() {
   unset SCRIBE_EAGER_READ
-  run model-test cargo test --workspace -- --ignored --show-output \
-    --skip llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy \
-    --skip seeded_header_mutations_do_not_panic --exact || FAILED=1
-  run model-test-mutation cargo test -p gguf --test conformance --profile mutation -- --ignored --show-output --exact seeded_header_mutations_do_not_panic || FAILED=1
-  local test
-  for test in parses_qwen3_0_6b_q8_0 tensor_bytes_over_every_qwen3_tensor_is_a_lookup \
-    open_qwen3_does_not_resident_the_file card_matches_committed_goldens \
-    stories260k_every_header_prefix_is_an_error; do
-    expect "$test passes" "$ART/model-test.stdout" "^test $test \.\.\. ok$"
+  run model-test cargo test --locked --workspace -- --ignored --show-output \
+    --skip "$KLD" --skip "$MUTATION" --exact || FAILED=1
+  run model-test-mutation cargo test --locked -p gguf --test conformance --profile mutation -- --ignored --show-output --exact "$MUTATION" || FAILED=1
+  local test log rc=0
+  for test in "${MODEL_TESTS[@]}" "$MUTATION"; do
+    log="model-test"
+    if [ "$test" = "$MUTATION" ]; then log="model-test-mutation"; fi
+    if grep -Fxq "test $test ... ok" "$ART/$log.stdout"; then
+      echo "  PASS $test passes"
+    else
+      echo "  FAIL missing passing test $test in $log"; FAILED=1
+    fi
   done
-  expect "mutation test passes" "$ART/model-test-mutation.stdout" '^test seeded_header_mutations_do_not_panic \.\.\. ok$'
+  if grep -E '^test .* \.\.\. ignored|^[[:space:]]*SKIP' "$ART/model-test.stdout" "$ART/model-test-mutation.stdout"; then
+    echo "  FAIL unexpected skip in model evidence"; FAILED=1
+  fi
   expect "resident-set report is present" "$ART/model-test.stdout" "^rss vmrss_before_kib=[0-9]+ vmrss_after_open_kib=[0-9]+ "
-  grep '^rss ' "$ART/model-test.stdout" > "$ART/model-test.rss" || true
-  # Opening with MAP_POPULATE must fail the same assertion. The exit code is the proof.
-  run model-test-eager env SCRIBE_EAGER_READ=1 cargo test -p gguf --test resident -- --ignored --nocapture --exact open_qwen3_does_not_resident_the_file || true
-  if [ "$(cat "$ART/model-test-eager.exit")" != 0 ] && grep -q "open grew VmRSS" "$ART/model-test-eager.stdout" "$ART/model-test-eager.stderr"; then
+  grep '^rss ' "$ART/model-test.stdout" > "$ART/model-test.rss" || FAILED=1
+  cat "$ART/model-test.rss"
+  # A build failure can have the same exit code as a failed test.
+  run model-test-eager env SCRIBE_EAGER_READ=1 cargo test --locked -p gguf --test resident -- --ignored --show-output --exact open_qwen3_does_not_resident_the_file || rc=$?
+  if [ "$rc" = 0 ]; then
+    echo "  FAIL eager populate unexpectedly succeeded"; FAILED=1
+  elif [ "$rc" = 101 ] && grep -Fxq 'test open_qwen3_does_not_resident_the_file ... FAILED' "$ART/model-test-eager.stdout" &&
+       grep -Eq 'open grew VmRSS by [0-9]+ KiB, limit [0-9]+ KiB' "$ART/model-test-eager.stdout"; then
     echo "  PASS eager populate of the model file fails the resident-set check"
   else
-    echo "  FAIL eager populate of the model file was accepted (exit $(cat "$ART/model-test-eager.exit"))"
-    FAILED=1
+    echo "  FAIL eager control failed without the expected VmRSS assertion (exit $rc)"; FAILED=1
   fi
 }
 
 reference() {
-  local models="${SCRIBE_MODELS:-$ROOT/models}"
+  local models="${SCRIBE_MODELS:-$ROOT/models}" m d k t
+  local inputs="$ROOT/tools/llama.cpp"
+  if [ "${1:-}" = --inputs ]; then inputs="$2"; shift 2; fi
+  if [ "$#" = 0 ]; then set -- stories15M-q8_0 Qwen3-0.6B-Q8_0; fi
   for t in cmake c++ git; do
     command -v "$t" >/dev/null || { echo "  SKIP reference: $t not installed (tools/llama.cpp/build.sh needs git, cmake and a C++17 compiler)"; SKIPPED=1; return; }
   done
-  for m in stories15M-q8_0 Qwen3-0.6B-Q8_0; do
+  for m in "$@"; do
     [ -f "$models/$m.gguf" ] || { echo "  SKIP reference: $models/$m.gguf missing (run verify.sh models)"; SKIPPED=1; return; }
   done
-  run reference-run bash tools/llama.cpp/run.sh || FAILED=1
-  expect "run.sh dumped stories15M-q8_0 (17 tokens)" "$ART/reference-run.stdout" "^dumped stories15M-q8_0 len=17: "
-  expect "run.sh dumped Qwen3-0.6B-Q8_0 (17 tokens)" "$ART/reference-run.stdout" "^dumped Qwen3-0.6B-Q8_0 len=17: "
-  local m d k
-  for m in stories15M-q8_0 Qwen3-0.6B-Q8_0; do
+  run reference-run bash tools/llama.cpp/run.sh --inputs "$inputs" "$@" || { FAILED=1; return; }
+  for m in "$@"; do
+    expect "run.sh dumped $m (17 tokens)" "$ART/reference-run.stdout" "^dumped $m len=17: "
     # llama-perplexity against its own base: the mean is float noise around 0, not exactly 0. It prints
     # with 6 decimals; three runs measured 0.000000 (stories15M) and 0.000001 +/- 0.000001 (Qwen3), max
     # 5.3e-5 per token. 1e-5 is 10x the measured mean and still far below real drift (repacking: ~4e-3).
@@ -175,17 +232,17 @@ reference() {
     expect "$m dump records llama.cpp's system_info" "$d/BUILD_INFO" "^system_info: "
     expect "$m dump records the llama.cpp commit" "$d/BUILD_INFO" "^llama_cpp_commit=$(sed -n 's/^commit=//p' tools/llama.cpp/PIN)$"
     expect "$m dump records the build flags" "$d/BUILD_INFO" "^cmake_flags=.*-DGGML_METAL=OFF"
-    run "reference-self-$m" cargo run -q --release -p bench --bin compare -- "$d" "$d" --max-kld 0 --min-same-top 100
+    run "reference-self-$m" cargo run --locked -q --release -p bench --bin compare -- "$d" "$d" --max-kld 0 --min-same-top 100
     expect "$m logits vs themselves: mean KLD 0" "$ART/reference-self-$m.stdout" "^check mean_kld <= 0e0: PASS$"
     expect "$m self compare exits 0" "$ART/reference-self-$m.exit" "^0$"
-    run "reference-perturb-$m" cargo run -q --release -p bench --bin compare -- "$d" - --perturb 1e-3 --max-kld 0
+    run "reference-perturb-$m" cargo run --locked -q --release -p bench --bin compare -- "$d" - --perturb 1e-3 --max-kld 0
     expect "$m logits vs a 1e-3 perturbed copy: KLD above 0, so the check fails" "$ART/reference-perturb-$m.stdout" "^check mean_kld <= 0e0: FAIL$"
     expect "$m perturbed compare exits 1" "$ART/reference-perturb-$m.exit" "^1$"
   done
   # Determinism: a second multi-threaded run must reproduce the Qwen3 dump bit for bit.
   d="$models/reference/llama.cpp/Qwen3-0.6B-Q8_0/17"
-  cp "$d/SHA256SUMS" "$ART/reference-first.sha256"
-  run reference-rerun env LENGTHS=17 bash tools/llama.cpp/run.sh Qwen3-0.6B-Q8_0 || FAILED=1
+  cp "$d/SHA256SUMS" "$ART/reference-first.sha256" || { FAILED=1; return; }
+  run reference-rerun env LENGTHS=17 bash tools/llama.cpp/run.sh --inputs "$inputs" Qwen3-0.6B-Q8_0 || FAILED=1
   if cmp -s "$ART/reference-first.sha256" "$d/SHA256SUMS"; then
     echo "  PASS Qwen3-0.6B-Q8_0 rerun reproduces SHA256SUMS ($(sed -n 's/^threads=//p' "$d/BUILD_INFO") threads)"
   else
@@ -206,7 +263,8 @@ except m.PackageNotFoundError:
   fi
   local models="${SCRIBE_MODELS:-$ROOT/models}"
   local dest stem tmp golden
-  for dest in stories260K.gguf stories15M-q8_0.gguf SmolLM2-135M-Instruct-Q8_0.gguf Qwen3-0.6B-Q8_0.gguf; do
+  if [ "$#" = 0 ]; then set -- stories260K.gguf stories15M-q8_0.gguf SmolLM2-135M-Instruct-Q8_0.gguf Qwen3-0.6B-Q8_0.gguf; fi
+  for dest in "$@"; do
     stem="${dest%.gguf}"
     golden="$ROOT/crates/gguf/tests/golden/${stem}.json"
     if [ ! -f "$models/$dest" ]; then
@@ -226,6 +284,41 @@ except m.PackageNotFoundError:
       FAILED=1
     fi
   done
+}
+
+# Keep scheduled verification independent of the tiny-llamas files, reference
+# text and recorded token IDs under review in #91. Like model-fixture, compile
+# xtask against a private manifest so it cannot fetch the rest of the set.
+oracle() {
+  local model=Qwen3-0.6B-Q8_0 tmp original="${SCRIBE_MODELS:-$ROOT/models}"
+  tmp="$(mktemp -d "$ART/oracle.XXXXXXXX")" || return 1
+  local -x SCRIBE_MODELS="$tmp/models"
+  mkdir -p "$SCRIBE_MODELS" "$tmp/tokens" || return 1
+  cp -R crates/xtask/src "$tmp/" || return 1
+  awk -v dest="$model.gguf" '
+    /^\[\[model\]\]/ { if (keep) print entry; entry=""; keep=0 }
+    { entry=entry $0 "\n" }
+    $0 == "dest = \"" dest "\"" { keep=1 }
+    END { if (keep) print entry }
+  ' crates/xtask/models.toml > "$tmp/models.toml" || return 1
+  if [ "$(grep -c '^\[\[model\]\]' "$tmp/models.toml")" != 1 ] ||
+     ! grep -Fxq 'repo = "Qwen/Qwen3-0.6B-GGUF"' "$tmp/models.toml"; then
+    echo "  FAIL expected one Qwen pin"; return 1
+  fi
+  if [ -f "$original/$model.gguf" ]; then
+    ln -s "$original/$model.gguf" "$SCRIBE_MODELS/" || return 1
+  fi
+  run oracle-build env CARGO_MANIFEST_DIR="$tmp" rustc --edition 2024 -O "$tmp/src/main.rs" -o "$tmp/xtask" || return 1
+  run oracle-fetch "$tmp/xtask" models fetch --set ci || return 1
+  grep -E '^(revision|sha256) =' "$tmp/models.toml"
+  cat tools/llama.cpp/PIN
+  python3 --version
+  python3 -c 'from importlib.metadata import version; print("gguf", version("gguf"))' || FAILED=1
+  conformance "$model.gguf"
+  awk 'BEGIN { for (i=1; i<=17; i++) print i }' > "$tmp/tokens/$model-17.txt" || return 1
+  awk 'BEGIN { for (i=0; i<256; i++) print i }' > "$tmp/text.txt" || return 1
+  LENGTHS=17 THREADS=2 reference --inputs "$tmp" "$model"
+  return "$FAILED"
 }
 
 server() {
@@ -263,8 +356,8 @@ case "${1:-}" in
   server) server ;;
   reference) reference ;;
   cleanup) cleanup ;;
-  pr) pr ;;
-  all) if doctor; then test_ws; cli; fixture; server; else FAILED=1; echo "  doctor failed: not driving this checkout"; fi; cleanup ;;
+  pr|ci-checks|ci-models|oracle) required "$1" ;;
+  all) export CARGO_NET_OFFLINE=true; if doctor; then test_ws; cli; fixture; server; else FAILED=1; echo "  doctor failed: not driving this checkout"; fi; cleanup ;;
   *) usage; exit 2 ;;
 esac
 if [ "$FAILED" != 0 ]; then echo "RESULT: FAIL ($1)"; elif [ "$SKIPPED" != 0 ]; then echo "RESULT: PASS with SKIP ($1): skipped features are unverified"; else echo "RESULT: PASS ($1)"; fi

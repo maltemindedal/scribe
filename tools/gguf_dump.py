@@ -150,7 +150,7 @@ def encode_tensor(tensor) -> bytes:
 
 def accept(witness: bytes) -> bytes:
     proc = subprocess.run(
-        ["cargo", "run", "-q", "-p", "gguf", "--bin", "gguf-card", "--", "accept"],
+        ["cargo", "run", "--locked", "-q", "-p", "gguf", "--bin", "gguf-card", "--", "accept"],
         input=witness,
         stdout=subprocess.PIPE,
         cwd=ROOT,

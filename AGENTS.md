@@ -2,34 +2,40 @@
 
 Scribe is a from-scratch LLM inference engine in Rust, built in milestones from
 the [roadmap issue #1](https://github.com/maltemindedal/scribe/issues/1). Today
-it has an eleven-crate workspace, CI, and a hardened GGUF parser in `crates/gguf`;
-the other crates are stubs. A change has to keep every check green on both
+its eleven crates include the GGUF parser, mapped files, block layouts,
+CLI, comparison tools and xtask. A change has to keep every check green on both
 x86-64 Linux and arm64 macOS, keep `unsafe` where it is allowed, and leave the
 docs matching the code.
 
 Scribe targets Unix only (Linux, macOS, and other Unix). Windows isn't
-supported. `mapfile` doesn't build there, because `memmap2` 0.9.11 gates
+supported. `mapfile` doesn't build there, because `memmap2` 0.9.12 gates
 `Advice`, `advise`, and `lock` behind `cfg(unix)`. `gguf` depends on
 `mapfile`, so it doesn't build there either.
 
 ## Commands
 
-Run these from the repository root before every PR. They mirror
-`.github/workflows/ci.yml`, which also sets `RUSTFLAGS=-D warnings`:
+From the repository root, use the same verifier as CI. See
+[CONTRIBUTING.md](CONTRIBUTING.md#verification-commands) for the individual checks.
 
 ```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-RUSTFLAGS="-D warnings" cargo test --workspace
+verify=.agents/skills/verify-scribe/scripts/verify.sh
+cargo fetch --locked
+"$verify" all
+"$verify" models  # when the four CI models need provisioning
+"$verify" pr      # required before opening a PR
 ```
 
-- The toolchain is pinned to Rust 1.99 in `rust-toolchain.toml`. If `cargo`
-  reports an older version, run `rustup toolchain install` in the repo.
-- Single test: `cargo test -p gguf --test strictness <name>`.
-- Model tests are `#[ignore]` and need `models/Qwen3-0.6B-Q8_0.gguf` (or
-  `SCRIBE_MODELS` pointing at a directory holding it):
-  `cargo test -p gguf -- --ignored`. `docs/guides/running-the-model-tests.md`
-  has the pinned download URL.
+- `all` runs offline after provisioning. Expect the server skip for #36.
+  It omits formatting, Clippy, warnings enforcement, real models, Python
+  conformance and llama.cpp. Report every failure and skip.
+- `pr` requires all four local CI models and fails on any skipped step.
+  CI runs its two phases around the cache restore on both architectures.
+  The PR body check runs separately.
+- Rust 1.99.1 is pinned in `rust-toolchain.toml`. Install it with
+  `rustup toolchain install`.
+- Single test: `cargo test --locked -p gguf --test strictness <name>`.
+- Use a separate absolute `SCRIBE_MODELS` directory per worktree. See
+  [model tests](docs/guides/running-the-model-tests.md) for focused checks.
 
 ## Conventions
 

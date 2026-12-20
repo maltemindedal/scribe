@@ -27,9 +27,9 @@ Today there are seven such tests:
   bytes land in the tensor-info span, from the first tensor info through
   `tensor_data_offset`. The rest stay inside the first 4096 bytes. It checks
   that `Gguf::parse` returns. It does not check how many of those buffers parse.
-  CI runs this test with
+  To focus on this test, run
   `cargo test -p gguf --test conformance --profile mutation -- --ignored --exact seeded_header_mutations_do_not_panic`.
-  `verify.sh model-test` adds `--nocapture` to that command.
+  CI and `verify.sh model-test` add `--locked` and `--show-output`.
   `[profile.mutation]` inherits release and turns overflow checks and debug
   assertions back on. The other ignored tests stay on the debug profile.
   On the macOS runner, a debug run of the conformance test binary took 45 to
@@ -43,7 +43,7 @@ Today there are seven such tests:
   llama.cpp reference dumps for stories15M-q8_0 and Qwen3-0.6B-Q8_0. Write
   them first with `tools/llama.cpp/run.sh` (see
   [its README](../../tools/llama.cpp/README.md)), then run
-  `cargo test -p bench -- --ignored`. CI does not build llama.cpp, so that
+  `cargo test -p bench -- --ignored`. PR CI does not build llama.cpp, so that
   step skips `llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy`
   and passes `--exact`.
 
@@ -74,6 +74,10 @@ Curl retries a failed download three times. If the download still fails, or
 the new bytes fail verification, `models/` has no partial file.
 
 ## 2. Run the ignored tests
+
+Run `.agents/skills/verify-scribe/scripts/verify.sh model-test` for the
+GGUF tests and residency controls. To run just the positive tests directly,
+use the two commands below.
 
 ```sh
 cargo test -p gguf -- --ignored --skip seeded_header_mutations_do_not_panic --exact
@@ -151,5 +155,6 @@ cargo +nightly fuzz run parse -- -rss_limit_mb=512 -timeout=10 -max_total_time=6
 
 `-rss_limit_mb=512` stops the process if it passes 512 MiB. `-timeout=10`
 stops an input that runs longer than 10 seconds. `-max_total_time=600` stops
-the run after 600 seconds. A panic fails the run. CI does not run this
-script. The deterministic mutation test in section 2 is the CI check.
+the run after 600 seconds. A panic fails the run. PR CI runs the deterministic
+mutation test in section 2. The [weekly workflow](../../.github/workflows/scheduled.yml)
+fuzzes only the synthetic seed in a fresh directory.

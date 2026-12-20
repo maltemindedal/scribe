@@ -41,21 +41,21 @@ models() {
   if ! model_pins crates/xtask/models.toml "$set" > "$pins" || [ ! -s "$pins" ]; then
     echo "  FAIL cannot read model pins for set $set"; return 1
   fi
+  if [ "$set" = ci ] && [ "$(wc -l < "$pins")" -ne 4 ]; then
+    echo "  FAIL expected four CI model pins"; return 1
+  fi
   if [ "${1:-}" = pr ]; then
     local size dest
-    if [ "$(wc -l < "$pins")" -ne 4 ]; then
-      echo "  FAIL expected four CI model pins"; return 1
-    fi
     while read -r size dest; do
       if [ ! -f "$dir/$dest" ]; then
         echo "  FAIL missing $dir/$dest (run verify.sh models to fetch the CI set)"; return 1
       fi
     done < "$pins"
   fi
-  run models-fetch cargo xtask models fetch --set "$set" || return 1
+  run models-fetch cargo run --locked -q -p xtask -- models fetch --set "$set" || return 1
   check_fetch models-fetch "$dir" "$pins" mixed || return 1
   ls -l "$dir" > "$ART/models-ls.txt" 2>&1 || return 1
-  run models-warm cargo xtask models fetch --set "$set" || return 1
+  run models-warm cargo run --locked -q -p xtask -- models fetch --set "$set" || return 1
   check_fetch models-warm "$dir" "$pins" warm || return 1
   echo "  PASS $set model names, sizes and reuse"
 }
@@ -111,7 +111,7 @@ EOF
   [ "$(readlink "$second/abc.bin")" = "$target" ]
   [ -f "$target" ]
   [ ! -L "$target" ]
-  ls -ld "$target" | grep -q '^-r--------'
+  [[ "$(ls -ld "$target")" == -r--------* ]]
   cmp "$tmp/good" "$target"
 
   # Replace a scratch link with a corrupt local file. Writing through the

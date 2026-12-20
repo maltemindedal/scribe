@@ -17,7 +17,7 @@ You need:
 - **rustup**, the Rust toolchain installer, from <https://rustup.rs>.
 
 You do not need to install a specific Rust version yourself. The repository
-pins Rust 1.99 with `rustfmt` and `clippy` in
+pins Rust 1.99.1 with `rustfmt` and `clippy` in
 [`rust-toolchain.toml`](../rust-toolchain.toml), and rustup installs it in the
 next step.
 
@@ -40,7 +40,7 @@ The second command confirms which toolchain is active. On Linux x86-64 it
 prints:
 
 ```text
-1.99-x86_64-unknown-linux-gnu (overridden by '/path/to/scribe/rust-toolchain.toml')
+1.99.1-x86_64-unknown-linux-gnu (overridden by '/path/to/scribe/rust-toolchain.toml')
 ```
 
 The target triple differs on other platforms (for example

@@ -12,9 +12,9 @@ Closes #
 
 ## Checks
 
-These are the checks CI runs, from [CONTRIBUTING.md](https://github.com/maltemindedal/scribe/blob/main/CONTRIBUTING.md#verification-commands). I ran them before opening this PR:
+See [verification commands](https://github.com/maltemindedal/scribe/blob/main/CONTRIBUTING.md#verification-commands).
+Report the platform, failures and skips.
 
-- [ ] `cargo fmt --all --check`
-- [ ] `cargo clippy --workspace --all-targets -- -D warnings`
-- [ ] `cargo test --workspace`
+- [ ] `.agents/skills/verify-scribe/scripts/verify.sh all` (expect the server skip for #36)
+- [ ] `.agents/skills/verify-scribe/scripts/verify.sh pr` (required, no skipped steps)
 - [ ] Docs under `docs/` match any behaviour this PR changes.

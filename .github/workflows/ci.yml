@@ -10,9 +10,8 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  CARGO_TERM_COLOR: always
-  RUSTFLAGS: -D warnings
+permissions:
+  contents: read
 
 jobs:
   check:
@@ -26,44 +25,18 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Format, Clippy, workspace, CLI and offline fixtures
+        run: .agents/skills/verify-scribe/scripts/verify.sh ci-checks
 
-      # rustup reads rust-toolchain.toml and installs the pinned toolchain.
-      - name: Install toolchain
-        run: rustup toolchain install && rustup show active-toolchain
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Format
-        run: cargo fmt --all --check
-
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Test
-        run: cargo test --workspace
-
-      # Model cache. The key is the manifest hash, so bumping a pinned
-      # revision refetches. Only the small CI set (stories260K,
-      # stories15M-q8_0, SmolLM2-135M, Qwen3-0.6B-Q8_0). macOS runners have
-      # 3 cores and 7 GB RAM, so never add 1B-class models here. These steps
-      # come after the cheap checks so a lint or test failure on a cache miss
-      # does not first download ~810 MB.
-      - name: Restore model cache
-        uses: actions/cache@v4
+      # Restore only after the cheap checks. Keep the four small CI models
+      # and existing cache key. No reference dumps or 1B-class models.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: models
           key: models-${{ runner.os }}-${{ hashFiles('crates/xtask/models.toml') }}
-
-      - name: Fetch models
-        run: cargo xtask models fetch --set ci
-
-      - name: Model tests
-        # CI does not build llama.cpp, so it has no reference dumps for the bench
-        # test; run tools/llama.cpp/run.sh and that test locally.
-        # The 3000 header mutations are the slow test. The mutation profile is
-        # release speed with overflow checks and debug assertions. The other
-        # ignored tests stay debug.
-        run: |
-          cargo test --workspace -- --ignored --skip llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy --skip seeded_header_mutations_do_not_panic --exact
-          cargo test -p gguf --test conformance --profile mutation -- --ignored --exact seeded_header_mutations_do_not_panic
+      - name: Verify model integrity, ignored tests and residency controls
+        run: .agents/skills/verify-scribe/scripts/verify.sh ci-models

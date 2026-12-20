@@ -5,12 +5,18 @@ name: Bench
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   bench:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install toolchain
         run: rustup toolchain install && rustup show active-toolchain
       - name: Placeholder
-        run: echo "Benchmarks arrive with #41."
+        run: |
+          echo "Benchmarks arrive with #41."
