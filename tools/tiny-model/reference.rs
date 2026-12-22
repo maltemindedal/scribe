@@ -5,7 +5,7 @@
 //! more: it names every tensor and shape it expects, and holds each position
 //! to a tighter bound.
 
-use std::path::Path;
+use std::path::PathBuf;
 
 use bench::dump::{Dump, Tensor};
 
@@ -34,9 +34,16 @@ fn expected(n: usize) -> Vec<(String, [usize; 4])> {
     out
 }
 
+/// The compiled path can name another worktree that shares the target
+/// directory, so use the one Cargo sets for this run.
+fn repo_root() -> PathBuf {
+    std::env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), PathBuf::from)
+        .join("../..")
+}
+
 pub fn ids_text(n: usize) -> String {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let path = root.join(format!("tools/llama.cpp/tokens/scribe-tiny-f32-{n}.txt"));
+    let path = repo_root().join(format!("tools/llama.cpp/tokens/scribe-tiny-f32-{n}.txt"));
     std::fs::read_to_string(path).unwrap()
 }
 
@@ -46,7 +53,7 @@ pub fn ids_text(n: usize) -> String {
 /// the wrong shape.
 pub fn misses(n: usize, bound: f64, test: impl Fn(&str) -> Option<Tensor>) -> Vec<Miss> {
     assert!(n > 0);
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/tiny-model/reference");
+    let dir = repo_root().join("tools/tiny-model/reference");
     let reference = Dump::open(dir.join(n.to_string())).unwrap();
     let mut out = Vec::new();
     for (name, ne) in expected(n) {

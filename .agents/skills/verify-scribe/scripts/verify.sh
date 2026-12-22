@@ -38,7 +38,7 @@ run() {
   if [ "$rc" != 0 ]; then
     case "$name" in
       fmt) head -80 "$ART/$name.stdout" ;;
-      clippy|build|fixture-build|oracle-build|artifacts|evidence) tail -60 "$ART/$name.stderr" ;;
+      clippy|build|fixture-build|oracle-build|artifacts|doctor-check|evidence) tail -60 "$ART/$name.stderr" ;;
       test|cli-card|cli-dump-logits|model-test|model-test-mutation)
         grep -E '^test .* FAILED$' "$ART/$name.stdout" || true
         tail -40 "$ART/$name.stderr" ;;
@@ -64,8 +64,22 @@ doctor() {
   local rv; rv="$(head -1 "$ART/rustc.stdout")"
   cat "$ART/rustc.stdout"
   echo "target: ${CARGO_BUILD_TARGET:-$(sed -n 's/^host: //p' "$ART/rustc.stdout")}" | tee "$ART/target"
-  local ver="${rv#rustc }"; ver="${ver%% *}"; local maj="${ver%%.*}" min; min="${ver#*.}"; min="${min%%.*}"
-  (( maj > 1 || (maj == 1 && min >= 99) )) && echo "  PASS toolchain >= 1.99 (pinned in rust-toolchain.toml)" || { echo "  FAIL toolchain $ver is older than 1.99"; return 1; }
+  local ver="${rv#rustc }" pin oldest; ver="${ver%% *}"
+  pin="$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+  oldest="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+  if [ -z "$pin" ]; then echo "  FAIL cannot read the pinned version from rust-toolchain.toml"; return 1; fi
+  if [ -z "$oldest" ]; then echo "  FAIL cannot read rust-version from Cargo.toml"; return 1; fi
+  if [ "$(printf '%s\n' "$oldest" "$ver" | sort -V | head -1)" != "$oldest" ]; then
+    echo "  FAIL toolchain $ver is older than $oldest (rust-version in Cargo.toml)"; return 1
+  elif [ "$ver" = "$pin" ]; then
+    echo "  PASS toolchain $ver (pinned in rust-toolchain.toml)"
+  else
+    # Not a failure: the scheduled job runs current stable on purpose.
+    echo "  WARN toolchain $ver is not the pinned $pin (rust-toolchain.toml)"
+  fi
+  # Ask Cargo, because its configuration files can also move the directory.
+  run metadata cargo metadata --no-deps --format-version 1 || { cat "$ART/metadata.stderr"; return 1; }
+  echo "target dir: $(sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p' "$ART/metadata.stdout")"
   command -v curl >/dev/null && echo "  PASS curl present ($(curl --version | head -1 | cut -d' ' -f2), needs >= 7.71 for models fetch)" || echo "  WARN curl missing: models fetch will fail"
   local dir="${SCRIBE_MODELS:-$ROOT/models}" file count=0
   for file in "$dir"/*; do
@@ -139,6 +153,7 @@ source .agents/skills/verify-scribe/scripts/models.sh || exit 1
 
 fixture() {
   run artifacts bash .agents/skills/verify-scribe/scripts/test-artifacts.sh || FAILED=1
+  run doctor-check bash .agents/skills/verify-scribe/scripts/test-doctor.sh "$ART" || FAILED=1
   run evidence bash .agents/skills/verify-scribe/scripts/test-evidence.sh "$ART" || FAILED=1
   # Keep the subshell outside an if/|| list so its errexit checks stay active.
   model_fixture

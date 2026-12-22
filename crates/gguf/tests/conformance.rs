@@ -105,7 +105,7 @@ fn committed_fuzz_seed_is_the_synthetic_file() {
 #[test]
 fn gguf_card_cli() {
     let binary = env!("CARGO_BIN_EXE_gguf-card");
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/parse/minimal");
+    let path = repo_root().join("fuzz/corpus/parse/minimal");
     let bytes = std::fs::read(&path).unwrap();
     for (command, expected) in [("dump", CARD.as_bytes()), ("header", &bytes[..256])] {
         let output = Command::new(binary)
@@ -251,10 +251,18 @@ fn stories260k_every_header_prefix_is_an_error() {
     }
 }
 
+/// The compiled path can name another worktree that shares the target
+/// directory, so use the one Cargo sets for this run.
+fn repo_root() -> PathBuf {
+    std::env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), PathBuf::from)
+        .join("../..")
+}
+
 fn model_path(file: &str) -> PathBuf {
     let dir = std::env::var_os("SCRIBE_MODELS")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models"));
+        .unwrap_or_else(|| repo_root().join("models"));
     dir.join(file)
 }
 

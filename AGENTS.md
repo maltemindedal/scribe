@@ -36,6 +36,7 @@ cargo fetch --locked
 - Single test: `cargo test --locked -p gguf --test strictness <name>`.
 - Use a separate absolute `SCRIBE_MODELS` directory per worktree. See
   [model tests](docs/guides/running-the-model-tests.md) for focused checks.
+- Use one [target directory](docs/reference/configuration.md#target-directory) per worktree.
 
 ## Conventions
 

@@ -163,19 +163,27 @@ fn parse_pr_check(args: &[&str]) -> Result<(String, String, Option<String>), Str
 
 /// `$SCRIBE_MODELS`, else `models/` at the repository root.
 ///
-/// The default is fixed at compile time on purpose: the xtask only runs from
-/// a checkout through `cargo xtask`, and the model tests in
-/// `crates/gguf/tests` resolve the same directory the same way, so the two
-/// always agree.
+/// The model tests in `crates/gguf/tests` and `crates/bench/tests` find the
+/// same default from the same variable, so the two agree under Cargo.
 fn models_dir() -> PathBuf {
     match std::env::var_os("SCRIBE_MODELS") {
         Some(dir) => PathBuf::from(dir),
-        None => PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models"),
+        None => repo_root().join("models"),
     }
 }
 
+/// The checkout this process works on.
+///
+/// Cargo sets `CARGO_MANIFEST_DIR` for `cargo run` and `cargo test`. The
+/// compiled value can name another worktree: with a shared target directory,
+/// Cargo reuses a program that was built there. It is only the fallback for a
+/// program started without Cargo, or by another package's program, whose
+/// variable does not lead to a checkout.
 fn repo_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(|dir| PathBuf::from(dir).join("../.."))
+        .filter(|root| root.join("crates/xtask/Cargo.toml").is_file())
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
 }
 
 fn run_fetch(options: FetchOptions) -> Result<(), String> {

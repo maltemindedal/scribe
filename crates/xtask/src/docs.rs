@@ -564,8 +564,7 @@ mod tests {
 
     #[test]
     fn repository_docs_match_the_code() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        if let Err(e) = run(&root) {
+        if let Err(e) = run(&crate::repo_root()) {
             panic!("{e}");
         }
     }

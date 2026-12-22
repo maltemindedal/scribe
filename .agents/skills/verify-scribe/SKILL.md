@@ -23,7 +23,7 @@ Models are the one piece of state. They live in `models/` (gitignored) or in `$S
 
 ## Doctor
 
-`verify.sh doctor` is read-only. It prints the artifacts directory, the commit and branch, the architecture, rustc version and target. It requires rustc 1.99 or newer and checks for `curl` (`models fetch` needs 7.71 or newer). It also counts the files in the models directory. Run it first, and again whenever a result looks wrong.
+`verify.sh doctor` is read-only. It prints the artifacts directory, the commit and branch, the architecture, rustc version and target, and the target directory Cargo uses. It passes the toolchain when rustc is exactly the `channel` in `rust-toolchain.toml` and prints `WARN` for any other version, which is neither a skip nor a failure. Report that warning with your results. It fails below the `rust-version` in `Cargo.toml`. It also checks for `curl` (`models fetch` needs 7.71 or newer). It also counts the files in the models directory. Run it first, and again whenever a result looks wrong.
 
 ## Drive
 
@@ -59,4 +59,4 @@ Proof standards:
 
 ## Helpers
 
-- `scripts/verify.sh` is the entry point. It sources `scripts/models.sh` for model checks. The fixture step runs `scripts/test-evidence.sh` to exercise missing results, skips and incorrect negative controls, and `scripts/test-artifacts.sh` to check concurrent runs, directory overrides and cleanup.
+- `scripts/verify.sh` is the entry point. It sources `scripts/models.sh` for model checks. The fixture step runs `scripts/test-doctor.sh` to check the toolchain comparison, `scripts/test-evidence.sh` to exercise missing results, skips and incorrect negative controls, and `scripts/test-artifacts.sh` to check concurrent runs, directory overrides and cleanup.
