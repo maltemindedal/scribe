@@ -61,6 +61,9 @@ cargo fetch --locked
   `cli` depends on `bench`, `gguf` and `model`.
   No other third-party dependencies. `engine` has no HTTP and no JSON.
   `server` is the only crate allowed `serde_json`.
+  To allow a new dependency, add it to `ALLOWED` in
+  `crates/xtask/tests/lint_policy.rs`, and to `THIRD_PARTY` there when it
+  comes from crates.io. An entry covers one crate and one kind of table.
 - Never commit model files (`/models/`, `*.gguf` are gitignored).
 - Every check must be shown to be able to fail: for a new validation rule, add
   a test in the style of `crates/gguf/tests/strictness.rs` (a valid file
