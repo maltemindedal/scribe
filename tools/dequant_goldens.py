@@ -2,7 +2,8 @@
 """Write the gguf-py results that `crates/kernels/tests/golden.rs` compares with.
 
     python3 tools/dequant_goldens.py models/Qwen3-0.6B-Q8_0.gguf \\
-        models/SmolLM2-135M-Instruct-Q8_0.gguf
+        models/SmolLM2-135M-Instruct-Q8_0.gguf \\
+        models/qwen2.5-0.5b-instruct-q4_k_m.gguf
 
 regenerates everything in crates/kernels/tests/golden/. It always writes the
 synthetic blocks and the conversion digests, and adds samples of every
