@@ -57,11 +57,11 @@ impl Model {
         for (position, &id) in ids.iter().enumerate() {
             let row = usize::try_from(id)
                 .ok()
-                .filter(|&row| row < self.n_vocab)
+                .filter(|&row| row < c.n_vocab)
                 .ok_or(Error::TokenOutOfRange {
                     position,
                     id,
-                    n_vocab: self.n_vocab,
+                    n_vocab: c.n_vocab,
                 })?;
             x.extend_from_slice(&self.token_embd[row * c.n_embd..][..c.n_embd]);
         }
@@ -95,8 +95,9 @@ impl Model {
         };
         let x = self.norm_rows(&x, &self.output_norm);
         end("result_norm", c.n_embd, &x);
-        let logits = matvec_rows(&self.output, &x, c.n_embd, self.n_vocab);
-        end("result_output", self.n_vocab, &logits);
+        let output = self.output.as_ref().unwrap_or(&self.token_embd);
+        let logits = matvec_rows(output, &x, c.n_embd, c.n_vocab);
+        end("result_output", c.n_vocab, &logits);
         Ok(logits)
     }
 
