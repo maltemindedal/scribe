@@ -93,6 +93,7 @@ fn dequantize_row_matches_gguf_py() {
         let (want, rest) = want.as_chunks::<4>();
         assert!(!want.is_empty() && rest.is_empty(), "{stem}: bad fixture");
 
+        #[expect(clippy::disallowed_methods, reason = "`want` is as long and in memory")]
         let mut got = vec![0.0; want.len()];
         dequantize_row(id, &blocks, &mut got).expect(&stem);
         for (i, (got, want)) in got.into_iter().zip(want).enumerate() {

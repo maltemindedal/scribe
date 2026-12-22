@@ -179,6 +179,7 @@ fn a_nan_activation_fails() {
 /// passed as a perfect match in release. CI runs this in debug; run it with
 /// `--release` too, where the arithmetic wraps instead of panicking.
 #[test]
+#[expect(clippy::disallowed_methods, reason = "the test sets the size")]
 fn a_malformed_logits_shape_exits_1_and_names_logits() {
     for (shape, bytes) in [
         ("0,1,1,1", 0),
@@ -326,11 +327,12 @@ fn a_tensor_of_another_shape_than_the_reference_fails() {
     for name in ["l_out-0", "logits"] {
         let r = dir("shape-ref");
         let ne = [2, 3, 1, 1];
-        let data = vec![1.0; 6];
+        let data = [1.0; 6].to_vec();
         dump::write(&r, &[(name, &Tensor { ne, data })]).unwrap();
         // The transposed tensor has the same six values.
         for ne in [[3, 2, 1, 1], [2, 2, 1, 1]] {
             let t = dir("shape-test");
+            #[expect(clippy::disallowed_methods, reason = "the test sets the size")]
             let data = vec![1.0; ne[0] * ne[1]];
             dump::write(&t, &[(name, &Tensor { ne, data })]).unwrap();
             let out = compare(&r, &t, &[]);

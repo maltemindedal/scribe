@@ -42,9 +42,14 @@ impl StopMatcher {
         // `held` is shorter than the longest stop string, and `push` adds one
         // character to it before it looks for a match.
         let longest = stops.iter().map(String::len).max().unwrap_or(0);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "one character more than a string that is in memory"
+        )]
+        let held = String::with_capacity(longest + char::MAX.len_utf8());
         Ok(Self {
             stops,
-            held: String::with_capacity(longest + char::MAX.len_utf8()),
+            held,
             stopped: false,
         })
     }

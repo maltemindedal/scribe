@@ -96,12 +96,32 @@ Set in the root [`Cargo.toml`](../../Cargo.toml) and inherited by every crate.
 | Lint `unsafe_code` | `forbid`. `kernels` and `mapfile` are the exceptions: they don't inherit the workspace lints and repeat every other lint in their own `[lints]` tables. `crates/xtask/tests/lint_policy.rs` checks each member's manifest. |
 | Lint `unsafe_op_in_unsafe_fn` | `deny` |
 | Lint group `clippy::all` | `warn` |
-| Lints `clippy::unwrap_used`, `clippy::expect_used`, `clippy::panic`, `clippy::todo`, `clippy::unimplemented` | `deny`. [`clippy.toml`](../../clippy.toml) sets `allow-unwrap-in-tests`, `allow-expect-in-tests` and `allow-panic-in-tests` to `true`, which covers `#[cfg(test)]` code. An integration test under `crates/*/tests/` opts in with a crate-level `#![allow(..., reason = "...")]`. Any other exception is an `#[expect(lint, reason = "...")]` on the smallest item. |
-| `disallowed-methods` in `clippy.toml` | `Vec::with_capacity`, `HashSet::with_capacity` and `HashMap::with_capacity` (a count from a file must not size an allocation; `gguf` has `capped_vec` and `capped_set`), `f64::max`, `f64::min`, `f32::max` and `f32::min` (they drop NaN; use `bench::nan_max` for `f64`, and write the same for `f32`), `str::replace` (it silently does nothing when the pattern is absent; use `split_once`), and `core::mem::transmute`. Each entry's `reason` names the replacement. |
+| Lints `clippy::unwrap_used`, `clippy::expect_used`, `clippy::panic`, `clippy::todo`, `clippy::unimplemented`, `clippy::unreachable` | `deny`. [`clippy.toml`](../../clippy.toml) sets `allow-unwrap-in-tests`, `allow-expect-in-tests` and `allow-panic-in-tests` to `true`, which covers `#[cfg(test)]` code for the first three lints. The other three apply there too. An integration test under `crates/*/tests/` opts in with a crate-level `#![allow(..., reason = "...")]`. Any other exception is an `#[expect(lint, reason = "...")]` on the smallest item. |
+| `disallowed-methods` in `clippy.toml` | `Vec::with_capacity`, `Vec::reserve`, `Vec::reserve_exact`, `alloc::vec::from_elem` (what `vec![x; n]` calls), `String::with_capacity`, `HashSet::with_capacity` and `HashMap::with_capacity` (a count from a file must not size an allocation; `gguf` has `capped_vec` and `capped_set`), `f64::max`, `f64::min`, `f32::max` and `f32::min` (they drop NaN; use `bench::nan_max` for `f64`, and write the same for `f32`), `str::replace` (it silently does nothing when the pattern is absent; use `split_once`), and `core::mem::transmute`. Each entry's `reason` names the replacement. |
 | `[profile.release]` `lto` | `"fat"` |
 | `[profile.release]` `codegen-units` | `1` |
 | `[profile.mutation]` | inherits `release`, with `overflow-checks = true` and `debug-assertions = true`. CI and `verify.sh model-test` build `seeded_header_mutations_do_not_panic` with `--profile mutation`. |
 | `[profile.dev.package.xtask]` `opt-level` | `3` (the xtask hashes multi-gigabyte files) |
+
+Clippy does not fail on a path in `disallowed-methods` that does not exist, even
+with `-D warnings`. It prints a warning at most, and nothing for a method of a
+primitive type such as `f32::max`. `rejected_by_clippy` in
+`crates/xtask/tests/lint_policy.rs` uses `vec![x; n]`, `Vec::reserve`,
+`Vec::reserve_exact` and `String::with_capacity` under `#[expect]`, so Clippy
+with `--all-targets -- -D warnings` fails when one of those four bans is missing
+or misspelled.
+
+`disallowed-methods` also has no setting for tests. In a test, put the
+`#[expect]` on the function or statement: an `allow` for the whole file would
+also turn off the bans on `str::replace` and `f32::max`.
+
+`clippy::indexing_slicing` is off. With Clippy 0.1.100 and outside tests, it
+fires in 60 places: 19 in `kernels`, 18 in `xtask`, 9 in `gguf`, 9 in `model`
+and 5 in `bench`. The 14 in `sha256.rs` count once, although `bench` compiles
+that file too. The parser has 4 of the 9 in `gguf`, and `card.rs` has the other
+5. Each of the 4 is in bounds because of a check that has already run or because
+of its type, so the lint would add exceptions and find no bug. The strictness,
+truncation and mutation tests cover the parser instead.
 
 [`.cargo/config.toml`](../../.cargo/config.toml) defines the alias
 `cargo xtask` = `cargo run --package xtask --`.

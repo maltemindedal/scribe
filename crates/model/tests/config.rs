@@ -187,6 +187,7 @@ impl Header {
     fn to_gguf(&self) -> Vec<u8> {
         let (header, data) = self.encode();
         // Much faster than `resize` in a debug build.
+        #[expect(clippy::disallowed_methods, reason = "the test sets the size")]
         let mut file = vec![0; header.len() + data];
         file[..header.len()].copy_from_slice(&header);
         file

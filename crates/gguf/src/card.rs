@@ -136,15 +136,7 @@ fn parts_from_gguf(model: &Gguf<'_>) -> Card {
         .iter()
         .map(|(key, value)| Meta {
             key: (*key).to_owned(),
-            body: match *value {
-                Value::Array(array) => MetaBody::Array {
-                    elem: kind_of(array.elem_type()),
-                    len: array.len(),
-                    head: array_head(array),
-                    digest: array_digest(array),
-                },
-                other => MetaBody::Scalar(scalar_from_value(other)),
-            },
+            body: meta_body(*value),
         })
         .collect();
     let tensors = model
@@ -166,8 +158,8 @@ fn parts_from_gguf(model: &Gguf<'_>) -> Card {
     }
 }
 
-fn scalar_from_value(value: Value<'_>) -> Scalar {
-    match value {
+fn meta_body(value: Value<'_>) -> MetaBody {
+    MetaBody::Scalar(match value {
         Value::U8(v) => Scalar::U8(v),
         Value::I8(v) => Scalar::I8(v),
         Value::U16(v) => Scalar::U16(v),
@@ -180,8 +172,15 @@ fn scalar_from_value(value: Value<'_>) -> Scalar {
         Value::F64(v) => Scalar::F64Bits(v.to_bits()),
         Value::Bool(v) => Scalar::Bool(v),
         Value::String(v) => Scalar::String(v.to_owned()),
-        Value::Array(_) => unreachable!("nested arrays cannot be stored"),
-    }
+        Value::Array(array) => {
+            return MetaBody::Array {
+                elem: kind_of(array.elem_type()),
+                len: array.len(),
+                head: array_head(array),
+                digest: array_digest(array),
+            };
+        }
+    })
 }
 
 #[expect(
@@ -218,6 +217,10 @@ fn array_head(array: Array<'_>) -> Vec<Scalar> {
             .take(n)
             .map(|s| Scalar::String(s.to_owned()))
             .collect(),
+        #[expect(
+            clippy::unreachable,
+            reason = "the parser rejects an array of arrays, so no Array has this elem_type"
+        )]
         ValueType::Array => unreachable!("nested arrays cannot be stored"),
     }
 }
@@ -312,6 +315,10 @@ fn array_digest(array: Array<'_>) -> u64 {
                 fnv.push(value.as_bytes());
             }
         }
+        #[expect(
+            clippy::unreachable,
+            reason = "the parser rejects an array of arrays, so no Array has this elem_type"
+        )]
         ValueType::Array => unreachable!("nested arrays cannot be stored"),
     }
     fnv.finish()
@@ -331,6 +338,10 @@ fn kind_of(ty: ValueType) -> ScalarKind {
         ValueType::F64 => ScalarKind::F64,
         ValueType::Bool => ScalarKind::Bool,
         ValueType::String => ScalarKind::String,
+        #[expect(
+            clippy::unreachable,
+            reason = "the parser and read_array reject an array of arrays before this call"
+        )]
         ValueType::Array => unreachable!("nested arrays cannot be stored"),
     }
 }

@@ -51,9 +51,9 @@ cargo fetch --locked
 - Library code avoids the usual panic sites: the workspace denies
   `clippy::unwrap_used`, `clippy::expect_used`, `clippy::panic`,
   `clippy::todo` and `clippy::unimplemented`, and `clippy.toml` bans a few
-  calls (see `docs/reference/configuration.md`). Indexing, arithmetic overflow
-  and `unreachable!` are not denied; #74 tracks `unreachable!`, `vec!` and
-  `reserve`. Tests are exempt; an integration
+  calls (see `docs/reference/configuration.md`). `clippy::unreachable` is
+  denied too, also in tests; indexing, `assert!` and arithmetic overflow are not.
+  Tests are exempt; an integration
   test file adds a crate-level `#![allow(..., reason = "...")]`. Any other
   exception is `#[expect(lint, reason = "...")]` on the smallest item.
 - Load weights with `GgufFile::open`, which reads the file into owned memory
