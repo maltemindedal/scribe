@@ -65,6 +65,7 @@ The token ids in [`tokens/`](tokens) are the first 1, 17 and 128 ids that each
 model's tokenizer gives for [`text.txt`](text.txt), from
 `build/bin/llama-tokenize -m <model> -f text.txt --ids`. They are committed so
 that Scribe runs exactly the same ids.
+[`gen_golden.py`](../../docs/tokenizer.md#regenerating) checks them again.
 
 ## Comparing
 

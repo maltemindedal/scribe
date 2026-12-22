@@ -1,0 +1,60 @@
+{
+  "oracle": {
+    "name": "llama.cpp",
+    "tag": "b11576",
+    "commit": "358a420ec4ed59b6b0be08b1d1f71dd478b99a99",
+    "unicode_version": "15.1.0",
+    "unicode_table": "src/unicode-data.cpp",
+    "unicode_table_sha256": "95170cd1c105a5b41a1b2dce73b0fae8ce8011ef7897600828bb2babe8b26e5d"
+  },
+  "model": {
+    "file": "Qwen3-0.6B-Q8_0.gguf",
+    "repo": "Qwen/Qwen3-0.6B-GGUF",
+    "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+    "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+    "license": "Apache-2.0"
+  },
+  "tokenizer": {
+    "model": "gpt2",
+    "pre": "qwen2",
+    "n_tokens": 151936,
+    "bos_id": 151643,
+    "eos_id": 151645,
+    "add_bos": false,
+    "add_eos": false
+  },
+  "goldens": {
+    "flags": [
+      {
+        "add_special": false,
+        "parse_special": false
+      },
+      {
+        "add_special": false,
+        "parse_special": true
+      },
+      {
+        "add_special": true,
+        "parse_special": false
+      },
+      {
+        "add_special": true,
+        "parse_special": true
+      }
+    ]
+  },
+  "sweep": {
+    "flags": {
+      "add_special": false,
+      "parse_special": false
+    },
+    "context": "x{}y  {}'s",
+    "block_size": 256,
+    "hash": "fnv1a64"
+  },
+  "sha256": {
+    "corpus.jsonl": "07f2f4966ce7a51804225754748c43dfeba26ee0aba253dc77e23f748abaa69a",
+    "Qwen3-0.6B-Q8_0.jsonl": "d68fe475d16f6bf43e6786ec0fbdb32cc8e147a6f608481ebdc30f10ffd01222",
+    "Qwen3-0.6B-Q8_0.sweep.txt": "bcbedf78cf7b3339b198e77e2f47d904c1b89cb54e34a33ad8ac226c15037c2d"
+  }
+}
