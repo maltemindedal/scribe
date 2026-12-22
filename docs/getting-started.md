@@ -5,8 +5,8 @@ passing tests and a running `scribe` binary. It assumes you have used a
 terminal before but not necessarily Rust.
 
 Scribe is early in development. Today the workspace builds, the GGUF parser
-is tested, and the `scribe` binary prints its help and version. It does not
-load or run a model yet; the [roadmap](https://github.com/maltemindedal/scribe/issues/1)
+is tested, and `scribe dump-logits` runs a small generated model on token ids.
+It does not run a real model or generate text yet; the [roadmap](https://github.com/maltemindedal/scribe/issues/1)
 lists what comes next.
 
 ## 1. Install the prerequisites
@@ -92,7 +92,12 @@ scribe: a from-scratch LLM inference engine
 
 Usage: scribe <COMMAND>
 
-No commands are implemented yet; see the roadmap at
+Commands:
+  dump-logits <MODEL> --ids <IDS> --dump-dir <DIR>
+                 Run an F32 llama model on token ids and write its logits
+                 and activations for `compare`
+
+Other commands are planned; see the roadmap at
 https://github.com/maltemindedal/scribe/issues/1
 
 Options:
@@ -101,7 +106,7 @@ Options:
 ```
 
 The package is called `cli`; the binary it builds is called `scribe`. The
-[CLI reference](reference/cli.md) lists every option.
+[CLI reference](reference/cli.md) lists every option and command.
 
 ## Next steps
 

@@ -1,6 +1,7 @@
 # Scribe documentation
 
-Scribe is in early development: the workspace, CI and the GGUF parser exist,
+Scribe is in early development: the workspace, CI, the GGUF parser and a first
+`f32` forward pass exist,
 and the rest is planned on the [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 These docs cover only what is built.
 
@@ -15,13 +16,14 @@ These docs cover only what is built.
 | Document | Covers | For |
 |---|---|---|
 | [llama.cpp reference dumps](../tools/llama.cpp/README.md) | Building llama.cpp at the pinned commit, dumping activations and logits, and comparing them by NMSE and KL divergence. | Contributors |
+| [Generated test model](../tools/tiny-model/README.md) | Writing the small F32 model that checks the forward pass, and regenerating its llama.cpp reference. | Contributors |
 | [Running the model tests](guides/running-the-model-tests.md) | Downloading the pinned test models with `cargo xtask models fetch` and running the ignored tests against them. | Contributors |
 
 ## Reference
 
 | Document | Covers | For |
 |---|---|---|
-| [CLI](reference/cli.md) | Options, output and exit codes of the `scribe` binary. | Users |
+| [CLI](reference/cli.md) | Options, commands, output and exit codes of the `scribe` binary. | Users |
 | [Configuration](reference/configuration.md) | Environment variables, the pinned toolchain and workspace settings. | Contributors |
 | [GGUF parser](reference/gguf-parser.md) | The `gguf` crate's API, validation rules and error kinds. | Contributors and library users |
 
@@ -29,7 +31,7 @@ These docs cover only what is built.
 
 | Document | Covers | For |
 |---|---|---|
-| [Architecture overview](architecture/overview.md) | The eleven crates, the boundaries enforced in code, and how the GGUF parser works. | Contributors |
+| [Architecture overview](architecture/overview.md) | The eleven crates, the boundaries enforced in code, and how the GGUF parser and the forward pass work. | Contributors |
 | [ADR 0001: Rust 1.99 as the minimum toolchain](architecture/decisions/0001-rust-1-99-toolchain-floor.md) | Why the workspace requires Rust 1.99. | Contributors |
 | [ADR 0002: CI checks correctness only](architecture/decisions/0002-correctness-only-ci.md) | Why CI never measures performance and what runs where. | Contributors |
 | [ADR 0003: Map GGUF files with memmap2, and keep blocks align-1](architecture/decisions/0003-mmap-and-align-1-blocks.md) | Why `gguf` maps with `memmap2`, why block structs live in `kernels`, and why Q8_K stays alignment 1. | Contributors |

@@ -9,6 +9,11 @@ version = "0.1.0"
 [[package]]
 name = "cli"
 version = "0.1.0"
+dependencies = [
+ "bench",
+ "gguf",
+ "model",
+]
 
 [[package]]
 name = "engine"
@@ -51,6 +56,11 @@ dependencies = [
 [[package]]
 name = "model"
 version = "0.1.0"
+dependencies = [
+ "bench",
+ "gguf",
+ "kernels",
+]
 
 [[package]]
 name = "sampler"

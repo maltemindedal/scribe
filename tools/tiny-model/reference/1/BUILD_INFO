@@ -1,0 +1,10 @@
+llama_cpp_tag=b11576
+llama_cpp_commit=358a420ec4ed59b6b0be08b1d1f71dd478b99a99
+cmake_flags=-DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DGGML_CUDA=OFF -DGGML_VULKAN=OFF -DGGML_BLAS=OFF -DGGML_ACCELERATE=OFF -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DBUILD_SHARED_LIBS=OFF -DLLAMA_BUILD_COMMON=ON -DLLAMA_BUILD_TOOLS=ON -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF
+compiler=Apple clang version 21.0.0 (clang-2100.5.3.3)
+host=Darwin arm64
+model=scribe-tiny-f32.gguf
+model_sha256=c70a6234f0f55b366105346fa5287993a20ef948cfcb7bcc4b8eb8a4170d9c1c
+threads=3
+llama_args=-t 3 -nr -ctk f32 -ctv f32 -fa off
+system_info: n_threads = 3 (n_threads_batch = 3) / 18 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | MATMUL_INT8 = 1 | DOTPROD = 1 | SME = 1 | SME2 = 1 | REPACK = 1 |
