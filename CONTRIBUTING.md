@@ -23,6 +23,7 @@ cargo build --locked --workspace
 [`rust-toolchain.toml`](rust-toolchain.toml) (Rust 1.99.1 with `rustfmt` and
 `clippy`). `gguf` depends on `kernels` and on `mapfile`, and `mapfile`
 depends on `memmap2`. The first build downloads `memmap2` and `libc`.
+The tests of `scribe info` also need `python3`, without packages.
 [Getting started](docs/getting-started.md) walks through each step with the
 expected output.
 
@@ -55,7 +56,7 @@ arm64 macOS for PRs and pushes to main, with warnings denied and locked builds.
    to check the verifier without models.
 2. After these pass, CI restores its model cache. `ci-models` can fetch
    missing files. Both it and local `pr` verify hashes and reuse, require
-   all six GGUF results including the optimized mutation run, and check
+   all seven model results including the optimized mutation run, and check
    residency with a failing eager-read control. For focused commands see
    [Running the model tests](docs/guides/running-the-model-tests.md).
 

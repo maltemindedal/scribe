@@ -201,6 +201,47 @@ impl GgufFile {
     }
 }
 
+/// The header of a GGUF file, for inspection only.
+///
+/// This is not a way to load weights. It accepts a file with tensor types
+/// that [`GgufFile::open`] refuses, and it hands out neither the mapped bytes
+/// nor tensor data. Use [`GgufFile`] for those.
+pub struct GgufHeader {
+    map: Mapped,
+}
+
+impl GgufHeader {
+    /// Maps `path` read-only and private, without prefaulting it. It does not
+    /// look at the bytes, so a file that is not GGUF fails in
+    /// [`parsed`](Self::parsed).
+    ///
+    /// The file contract of [`GgufFile::open`] applies while this value is
+    /// alive.
+    ///
+    /// # Errors
+    ///
+    /// Returns an [`ErrorKind::Io`] when the file cannot be opened or mapped.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        let map = Mapped::open(path, false).map_err(|err| io_err(path, err))?;
+        Ok(GgufHeader { map })
+    }
+
+    /// Parses and checks the header, on every call. It reads no tensor data,
+    /// but checks that the data lies inside the file.
+    pub fn parsed(&self) -> Result<Gguf<'_>> {
+        Gguf::parse(&self.map)
+    }
+}
+
+impl std::fmt::Debug for GgufHeader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GgufHeader")
+            .field("file_len", &self.map.len())
+            .finish()
+    }
+}
+
 #[expect(
     clippy::expect_used,
     reason = "parse already rejected an offset that overflows the file"

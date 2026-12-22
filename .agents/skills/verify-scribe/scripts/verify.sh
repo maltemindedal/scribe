@@ -39,7 +39,7 @@ run() {
     case "$name" in
       fmt) head -80 "$ART/$name.stdout" ;;
       clippy|build|fixture-build|oracle-build|artifacts|doctor-check|evidence) tail -60 "$ART/$name.stderr" ;;
-      test|cli-card|cli-dump-logits|model-test|model-test-mutation)
+      test|cli-card|cli-dump-logits|cli-info|model-test|model-test-mutation)
         grep -E '^test .* FAILED$' "$ART/$name.stdout" || true
         tail -40 "$ART/$name.stderr" ;;
     esac
@@ -91,7 +91,7 @@ doctor() {
 MODEL_TESTS=(
   parses_qwen3_0_6b_q8_0 tensor_bytes_over_every_qwen3_tensor_is_a_lookup
   open_qwen3_does_not_resident_the_file card_matches_committed_goldens
-  stories260k_every_header_prefix_is_an_error
+  stories260k_every_header_prefix_is_an_error info_matches_the_ci_models
 )
 MUTATION=seeded_header_mutations_do_not_panic
 KLD=llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy
@@ -115,7 +115,10 @@ test_ws() {
 
 cli() {
   build || { FAILED=1; return; }
-  local bin="${CARGO_TARGET_DIR:-$ROOT/target}/debug/scribe" ver name
+  # Cargo reports the path, which depends on its target directory and target.
+  run cli-bin cargo build --locked -p cli --message-format=json || { FAILED=1; return; }
+  local bin ver name
+  bin="$(sed -n 's/.*"executable":"\([^"]*\/scribe\)".*/\1/p' "$ART/cli-bin.stdout")"
   ver="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
   printf 'scribe %s\n' "$ver" > "$ART/version.expected"
   run cli-version "$bin" --version
@@ -147,6 +150,11 @@ cli() {
   expect "gguf-card fixture passes" "$ART/cli-card.stdout" '^test gguf_card_cli \.\.\. ok$'
   run cli-dump-logits cargo test --locked -p cli --test dump_logits || FAILED=1
   expect "dump-logits matches llama.cpp" "$ART/cli-dump-logits.stdout" '^test dumps_for_1_and_17_positions_match_llama_cpp \.\.\. ok$'
+  run cli-info cargo test --locked -p cli --test info || FAILED=1
+  for name in text_output_of_the_fixture json_output_of_the_fixture an_independent_reader_agrees_on_the_json \
+    bad_arguments_exit_1 a_truncated_file_is_an_error a_closed_pipe_ends_the_command_quietly; do
+    expect "info: $name" "$ART/cli-info.stdout" "^test $name \.\.\. ok$"
+  done
 }
 
 source .agents/skills/verify-scribe/scripts/models.sh || exit 1

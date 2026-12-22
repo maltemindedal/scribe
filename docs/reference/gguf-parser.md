@@ -61,6 +61,17 @@ tensor order, once each. `Gguf::parse` does not apply that check.
 `open` does not call the advise or lock helpers. `MapOptions::default` does
 not populate.
 
+### Inspecting a header
+
+`GgufHeader` is for looking at a file, not for loading it. It accepts every
+known tensor type, so it can describe a file that `GgufFile::open` rejects.
+It has no access to the mapped bytes or to tensor data. `scribe info` uses it.
+
+| Method | Returns |
+|---|---|
+| `GgufHeader::open(path)` | `Result<GgufHeader>`. Maps the file without prefaulting it, under the [file contract](#file-contract). It does not check the contents. |
+| `parsed()` | `Result<Gguf>` borrowing the mapping. Checks the whole header, and that the tensor data lies inside the file, on every call. |
+
 ### File contract
 
 `open` and `open_with` are safe functions with a contract the compiler cannot
