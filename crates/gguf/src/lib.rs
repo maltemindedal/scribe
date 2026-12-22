@@ -34,7 +34,7 @@ use std::collections::HashSet;
 
 pub use error::{Error, ErrorKind, Result};
 pub use ggml_type::GgmlType;
-pub use mmap::{GgufFile, MapOptions};
+pub use mmap::{GgufFile, GgufHeader, MapOptions};
 pub use value::{Array, Strings, Value, ValueType};
 
 const MAGIC: [u8; 4] = *b"GGUF";

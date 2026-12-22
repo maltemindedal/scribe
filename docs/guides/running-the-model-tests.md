@@ -4,7 +4,7 @@ Some tests check Scribe against real model files. They are marked
 `#[ignore]`, so `cargo test --workspace` skips them. This guide shows how to
 fetch the models they need and run them.
 
-Today there are seven such tests:
+Today there are eight such tests:
 
 - `parses_qwen3_0_6b_q8_0` in
   [`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs) parses
@@ -38,6 +38,12 @@ Today there are seven such tests:
   `stories260K.gguf` parses, and that every prefix of its header, including
   the header itself, does not. The test fails before that loop when the
   header is longer than 64 KiB.
+- `info_matches_the_ci_models` in
+  [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs) runs
+  `scribe info` on the four CI models. It compares the JSON with the header
+  cards, checks the tensor count of every type, and compares the text for
+  `stories260K.gguf` with `crates/cli/tests/golden/stories260K.txt`. It needs
+  `python3`.
 - `llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy`
   in [`crates/bench/tests/kld.rs`](../../crates/bench/tests/kld.rs) needs the
   llama.cpp reference dumps for stories15M-q8_0 and Qwen3-0.6B-Q8_0. Write
@@ -76,16 +82,17 @@ the new bytes fail verification, `models/` has no partial file.
 ## 2. Run the ignored tests
 
 Run `.agents/skills/verify-scribe/scripts/verify.sh model-test` for the
-GGUF tests and residency controls. To run just the positive tests directly,
-use the two commands below.
+model tests and residency controls. To run just the positive tests directly,
+use the three commands below.
 
 ```sh
 cargo test -p gguf -- --ignored --skip seeded_header_mutations_do_not_panic --exact
 cargo test -p gguf --test conformance --profile mutation -- --ignored --exact seeded_header_mutations_do_not_panic
+cargo test -p cli --test info -- --ignored
 ```
 
 `--ignored` runs only the ignored tests. The second command uses the mutation
-profile named above. Expected result, across both commands:
+profile named above. Expected result, across all three commands:
 
 ```text
 test card_matches_committed_goldens ... ok
@@ -94,9 +101,10 @@ test stories260k_every_header_prefix_is_an_error ... ok
 test parses_qwen3_0_6b_q8_0 ... ok
 test tensor_bytes_over_every_qwen3_tensor_is_a_lookup ... ok
 test open_qwen3_does_not_resident_the_file ... ok
+test info_matches_the_ci_models ... ok
 ```
 
-The lines above are the ignored `gguf` tests. Cargo may print them in a
+The lines above are the ignored `gguf` and `cli` tests. Cargo may print them in a
 different order.
 
 ## 3. Regenerate the header-card goldens
@@ -115,7 +123,7 @@ Repeat for `stories15M-q8_0`, `SmolLM2-135M-Instruct-Q8_0`, and
 and exits 2 when the version is not 0.19.0. It writes `PATH.tmp` beside the
 golden and replaces the golden only after `gguf-card accept` exits 0.
 Running it again on the same file writes the same bytes. The Rust tests do
-not run Python.
+not run this script.
 
 `verify.sh conformance` runs that script for each of the four models and
 compares the output to the committed golden. It is not part of

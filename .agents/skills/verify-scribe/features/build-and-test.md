@@ -5,7 +5,7 @@ A contributor builds every crate and runs the unit tests with the pinned toolcha
 ## Sub-features
 
 - `all` runs workspace tests, CLI checks, the offline model fixture and the server stub.
-- `pr` adds formatting, Clippy, warnings as errors, real CI model validation and the ignored GGUF tests.
+- `pr` adds formatting, Clippy, warnings as errors, real CI model validation and the ignored model tests.
 - `build` runs `cargo build --locked --workspace` and exits 0.
 - `test` runs `cargo test --locked --workspace`, where every `test result:` line is `ok`.
 
@@ -20,11 +20,11 @@ Preconditions:
 - `verify.sh doctor` passes. Run `cargo fetch --locked` once before offline `all`. Expect only the server skip in `all`.
 
 - **Build.** Run `verify.sh build`. The output shows `[build] exit=0`.
-- **Test.** Run `verify.sh test`. The output shows `PASS all <N> test result lines are ok` and a count such as `N passed, 7 ignored`.
+- **Test.** Run `verify.sh test`. The output shows `PASS all <N> test result lines are ok` and a count such as `N passed, 8 ignored`.
 - **Before a PR.** Run `verify.sh pr` with the four CI models in `models/` or an absolute `SCRIBE_MODELS` directory. Missing models fail after the lightweight checks. Run `verify.sh models` to fetch them, or use the shared cache described in `MODELS.md`. The PR mode always selects `ci`.
 - **Proof.** Check `fmt.exit`, `clippy.exit`, `test.summary`, `models-warm.stdout`, and the [model test evidence](model-test.md). A successful run ends with `RESULT: PASS (pr)`.
 
 ## Gotchas
 
 - `pr` and its two CI phases set `RUSTFLAGS=-D warnings` and the first phase runs `cargo fmt --all --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings`. It covers the host platform. CI still checks both architectures and the separate PR metadata workflow checks the merge method.
-- Exactly seven tests are ignored on purpose. Six need the CI GGUF files under `models/` or `$SCRIBE_MODELS`. One needs llama.cpp reference dumps (see `features/llama-cpp-reference.md`).
+- Exactly eight tests are ignored on purpose. Seven need the CI GGUF files under `models/` or `$SCRIBE_MODELS`. One needs llama.cpp reference dumps (see `features/llama-cpp-reference.md`).

@@ -21,7 +21,7 @@ if [[ " $* " == *' --profile mutation '* ]]; then
 fi
 for name in parses_qwen3_0_6b_q8_0 tensor_bytes_over_every_qwen3_tensor_is_a_lookup \
   open_qwen3_does_not_resident_the_file card_matches_committed_goldens \
-  stories260k_every_header_prefix_is_an_error; do
+  stories260k_every_header_prefix_is_an_error info_matches_the_ci_models; do
   echo "test $name ... ok"
 done
 [ "$scenario" != skip ] || echo 'test extra ... ignored'

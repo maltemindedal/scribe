@@ -12,6 +12,8 @@ The ignored test `seeded_header_mutations_do_not_panic` copies each of those hea
 
 The ignored test `stories260k_every_header_prefix_is_an_error` checks that `stories260K.gguf` parses, and that every prefix of its header, including the exact header, is an error. If that header is longer than 64 KiB, the test fails before the loop.
 
+The ignored test `info_matches_the_ci_models` in the `cli` crate runs `scribe info` on the four CI models. It compares the JSON with the header cards, checks the tensor count of every type, and compares the text for `stories260K` with `crates/cli/tests/golden/stories260K.txt`. It needs `python3`.
+
 ## Sub-features
 
 - `parse-qwen3` runs `parses_qwen3_0_6b_q8_0`, which reports `ok`.
@@ -21,10 +23,11 @@ The ignored test `stories260k_every_header_prefix_is_an_error` checks that `stor
 - `card-goldens` runs `card_matches_committed_goldens`, which reports `ok`.
 - `header-mutations` runs `seeded_header_mutations_do_not_panic`, which reports `ok`.
 - `stories260k-prefixes` runs `stories260k_every_header_prefix_is_an_error`, which reports `ok`.
+- `info-models` runs `info_matches_the_ci_models`, which reports `ok`.
 
 ## How to get to it (user POV)
 
-- Run the two `cargo test` commands in section 2 of `docs/guides/running-the-model-tests.md`.
+- Run the three `cargo test` commands in section 2 of `docs/guides/running-the-model-tests.md`.
 - To see the `rss ` line, add `--nocapture` to the debug command.
 
 ## Driving it with verify.sh
@@ -33,7 +36,7 @@ Preconditions:
 
 - `verify.sh models` passed, so the four CI GGUF files are in the models directory.
 
-- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, and `PASS eager populate of the model file fails the resident-set check`.
+- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, `PASS info_matches_the_ci_models passes`, and `PASS eager populate of the model file fails the resident-set check`.
 - **Proof.** `model-test.stdout`, `model-test-mutation.stdout`, `model-test.rss`, and `model-test-eager.exit` in the artifacts directory. `model-test.rss` is the `rss ` line. `model-test-eager.exit` is 101. The transcript must identify the failed resident test and the VmRSS growth assertion.
 
 ## Gotchas

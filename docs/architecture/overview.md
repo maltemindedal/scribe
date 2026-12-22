@@ -4,8 +4,8 @@ Scribe is a Cargo workspace of eleven crates. Each crate owns one layer of an
 LLM inference engine. Today the GGUF parser, the read-only file mapping, and
 the align-1 block structs are implemented. `model` runs a scalar `f32` forward
 pass for F32 `llama` files. `xtask` fetches pinned models, and
-`bench` compares reference dumps. The `scribe` binary has one command,
-`dump-logits`. `sampler` picks tokens and matches stop strings, but no command
+`bench` compares reference dumps. The `scribe` binary has two commands,
+`info` and `dump-logits`. `sampler` picks tokens and matches stop strings, but no command
 uses it yet. The tokenizer, engine, and server crates are stubs whose
 boundaries are fixed in their manifests and crate docs.
 
@@ -26,7 +26,7 @@ The project goal, milestones and build order live in the
 | `server` | HTTP server and OpenAI-compatible API | Stub |
 | `bench` | Benchmarks, and comparison against reference dumps: the dump reader and its evidence files, NMSE and logit KL divergence, and versioned acceptance profiles. `compare` reports and `accept` decides ([how](../../tools/llama.cpp/README.md#accepting)). It compiles the SHA-256 source file of `xtask` by path. | Comparison tools and one profile; no benchmarks yet |
 | `xtask` | Developer tasks run as `cargo xtask` | `models fetch` ([MODELS.md](../../MODELS.md)), `docs-check` and `pr-check` implemented |
-| `cli` | The `scribe` binary | `dump-logits`, `--help` and `--version` ([reference](../reference/cli.md)) |
+| `cli` | The `scribe` binary | `info`, `dump-logits`, `--help` and `--version` ([reference](../reference/cli.md)) |
 
 _As of 2026-10; source of truth: each crate's `Cargo.toml` `description` and
 `src/lib.rs` (or `src/main.rs`) doc comment._

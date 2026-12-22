@@ -1,0 +1,81 @@
+GGUF version:       3
+Alignment:          32
+Architecture:       llama
+Tensor data offset: 14176
+
+Metadata: 19
+  key                                     type           value
+  tokenizer.ggml.tokens                   [string; 512]  ["<unk>", "<s>", "</s>", "<0x00>", ...]
+  tokenizer.ggml.scores                   [f32; 512]     [0.0, 0.0, 0.0, 0.0, ...]
+  tokenizer.ggml.token_type               [i32; 512]     [2, 3, 3, 6, ...]
+  tokenizer.ggml.model                    string         "llama"
+  general.architecture                    string         "llama"
+  general.name                            string         "llama"
+  tokenizer.ggml.unknown_token_id         u32            0
+  tokenizer.ggml.bos_token_id             u32            1
+  tokenizer.ggml.eos_token_id             u32            2
+  tokenizer.ggml.seperator_token_id       u32            4294967295
+  tokenizer.ggml.padding_token_id         u32            4294967295
+  llama.context_length                    u32            128
+  llama.embedding_length                  u32            64
+  llama.feed_forward_length               u32            172
+  llama.attention.head_count              u32            8
+  llama.attention.head_count_kv           u32            4
+  llama.block_count                       u32            5
+  llama.rope.dimension_count              u32            8
+  llama.attention.layer_norm_rms_epsilon  f32            1e-5
+
+Tensors: 48 (dims in ggml order, offsets from the tensor data offset)
+  name                      dims       type   bytes   offset
+  token_embd.weight         [64, 512]  f32   131072        0
+  output_norm.weight        [64]       f32      256   131072
+  output.weight             [64, 512]  f32   131072   131328
+  blk.0.attn_q.weight       [64, 64]   f32    16384   262400
+  blk.0.attn_k.weight       [64, 32]   f32     8192   278784
+  blk.0.attn_v.weight       [64, 32]   f32     8192   286976
+  blk.0.attn_output.weight  [64, 64]   f32    16384   295168
+  blk.0.attn_norm.weight    [64]       f32      256   311552
+  blk.0.ffn_gate.weight     [64, 172]  f32    44032   311808
+  blk.0.ffn_down.weight     [172, 64]  f32    44032   355840
+  blk.0.ffn_up.weight       [64, 172]  f32    44032   399872
+  blk.0.ffn_norm.weight     [64]       f32      256   443904
+  blk.1.attn_q.weight       [64, 64]   f32    16384   444160
+  blk.1.attn_k.weight       [64, 32]   f32     8192   460544
+  blk.1.attn_v.weight       [64, 32]   f32     8192   468736
+  blk.1.attn_output.weight  [64, 64]   f32    16384   476928
+  blk.1.attn_norm.weight    [64]       f32      256   493312
+  blk.1.ffn_gate.weight     [64, 172]  f32    44032   493568
+  blk.1.ffn_down.weight     [172, 64]  f32    44032   537600
+  blk.1.ffn_up.weight       [64, 172]  f32    44032   581632
+  blk.1.ffn_norm.weight     [64]       f32      256   625664
+  blk.2.attn_q.weight       [64, 64]   f32    16384   625920
+  blk.2.attn_k.weight       [64, 32]   f32     8192   642304
+  blk.2.attn_v.weight       [64, 32]   f32     8192   650496
+  blk.2.attn_output.weight  [64, 64]   f32    16384   658688
+  blk.2.attn_norm.weight    [64]       f32      256   675072
+  blk.2.ffn_gate.weight     [64, 172]  f32    44032   675328
+  blk.2.ffn_down.weight     [172, 64]  f32    44032   719360
+  blk.2.ffn_up.weight       [64, 172]  f32    44032   763392
+  blk.2.ffn_norm.weight     [64]       f32      256   807424
+  blk.3.attn_q.weight       [64, 64]   f32    16384   807680
+  blk.3.attn_k.weight       [64, 32]   f32     8192   824064
+  blk.3.attn_v.weight       [64, 32]   f32     8192   832256
+  blk.3.attn_output.weight  [64, 64]   f32    16384   840448
+  blk.3.attn_norm.weight    [64]       f32      256   856832
+  blk.3.ffn_gate.weight     [64, 172]  f32    44032   857088
+  blk.3.ffn_down.weight     [172, 64]  f32    44032   901120
+  blk.3.ffn_up.weight       [64, 172]  f32    44032   945152
+  blk.3.ffn_norm.weight     [64]       f32      256   989184
+  blk.4.attn_q.weight       [64, 64]   f32    16384   989440
+  blk.4.attn_k.weight       [64, 32]   f32     8192  1005824
+  blk.4.attn_v.weight       [64, 32]   f32     8192  1014016
+  blk.4.attn_output.weight  [64, 64]   f32    16384  1022208
+  blk.4.attn_norm.weight    [64]       f32      256  1038592
+  blk.4.ffn_gate.weight     [64, 172]  f32    44032  1038848
+  blk.4.ffn_down.weight     [172, 64]  f32    44032  1082880
+  blk.4.ffn_up.weight       [64, 172]  f32    44032  1126912
+  blk.4.ffn_norm.weight     [64]       f32      256  1170944
+
+Types: 1 (1171200 bytes of tensor data)
+  type  tensors    bytes    share  recognized  view  kernel
+  f32        48  1171200  100.00%  yes         yes   full

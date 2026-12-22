@@ -5,7 +5,8 @@ passing tests and a running `scribe` binary. It assumes you have used a
 terminal before but not necessarily Rust.
 
 Scribe is early in development. Today the workspace builds, the GGUF parser
-is tested, and `scribe dump-logits` runs a small generated model on token ids.
+is tested, `scribe info` prints the header of a GGUF file, and
+`scribe dump-logits` runs a small generated model on token ids.
 It does not run a real model or generate text yet; the [roadmap](https://github.com/maltemindedal/scribe/issues/1)
 lists what comes next.
 
@@ -15,6 +16,8 @@ You need:
 
 - **Git**, to clone the repository.
 - **rustup**, the Rust toolchain installer, from <https://rustup.rs>.
+- **Python 3**, for the test that reads the JSON of `scribe info`. It needs no
+  packages.
 
 You do not need to install a specific Rust version yourself. The repository
 pins Rust 1.99.1 with `rustfmt` and `clippy` in
@@ -63,7 +66,7 @@ cargo test --workspace
 ```
 
 Every `test result:` line reports `ok`. Most crates have no tests yet; the
-GGUF parser's tests do the work. Seven tests are reported as ignored. Cargo
+GGUF parser's tests do the work. Eight tests are reported as ignored. Cargo
 may print them in a different order:
 
 ```text
@@ -73,6 +76,7 @@ test open_qwen3_does_not_resident_the_file ... ignored, needs models/Qwen3-0.6B-
 test card_matches_committed_goldens ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test seeded_header_mutations_do_not_panic ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test stories260k_every_header_prefix_is_an_error ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
+test info_matches_the_ci_models ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy ... ignored, needs models/reference/llama.cpp dumps (tools/llama.cpp/run.sh)
 ```
 
@@ -96,6 +100,8 @@ Commands:
   dump-logits <MODEL> --ids <IDS> --dump-dir <DIR>
                  Run an F32 llama model on token ids and write its logits
                  and activations for `compare`
+  info [--json] <FILE>
+                 Print the metadata and tensor table of a GGUF file
 
 Other commands are planned; see the roadmap at
 https://github.com/maltemindedal/scribe/issues/1

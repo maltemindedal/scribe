@@ -7,7 +7,7 @@
     reason = "test code: a failed expect is the test failing"
 )]
 
-use gguf::{Error, ErrorKind, GgmlType, Gguf, GgufFile, MapOptions, Value, ValueType};
+use gguf::{Error, ErrorKind, GgmlType, Gguf, GgufFile, GgufHeader, MapOptions, Value, ValueType};
 use kernels::{Block, BlockQ4_0, BlockQ8_0, BlockQ8K};
 
 /// Minimal GGUF writer with hooks for producing invalid files.
@@ -798,6 +798,42 @@ fn unsupported_types_lists_every_kind_and_open_rejects_them() {
     );
     assert!(err.to_string().contains("iq2_xxs"));
     assert!(err.to_string().contains("mxfp4"));
+}
+
+#[test]
+fn a_header_can_be_inspected_when_open_refuses_the_file() {
+    let mut b = Builder::valid();
+    b.tensors.push(Tensor::new("iq", &[256], 17));
+    let bytes = b.build();
+    let path = std::env::temp_dir().join(format!("scribe-gguf-header-{}", std::process::id()));
+    std::fs::write(&path, &bytes).unwrap();
+    let refused = GgufFile::open(&path).unwrap_err();
+    assert_eq!(
+        refused.kind,
+        ErrorKind::UnsupportedTensorTypes {
+            types: vec![GgmlType::Iq2Xs],
+        }
+    );
+
+    let header = GgufHeader::open(&path).unwrap();
+    let seen = header.parsed().unwrap();
+    let whole = Gguf::parse(&bytes).unwrap();
+    assert_eq!(seen.kvs(), whole.kvs());
+    assert_eq!(seen.tensors(), whole.tensors());
+    assert_eq!(seen.unsupported_types(), [GgmlType::Iq2Xs]);
+    // The file must not change while it is mapped.
+    drop(header);
+
+    std::fs::write(&path, &bytes[..bytes.len() - 32]).unwrap();
+    let cut = GgufHeader::open(&path).unwrap();
+    assert_eq!(
+        cut.parsed().unwrap_err().kind,
+        ErrorKind::TensorDataOutOfBounds { name: "iq".into() }
+    );
+    drop(cut);
+    std::fs::remove_file(&path).unwrap();
+    let missing = GgufHeader::open(&path).unwrap_err();
+    assert!(matches!(missing.kind, ErrorKind::Io { .. }));
 }
 
 #[test]

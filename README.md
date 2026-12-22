@@ -16,7 +16,7 @@ The rest of the engine is on the
 
 ## Quick start
 
-Prerequisites: Git and [rustup](https://rustup.rs). The repository pins Rust
+Prerequisites: Git, Python 3 (for one test) and [rustup](https://rustup.rs). The repository pins Rust
 1.99, and rustup installs it for you.
 
 ```sh
@@ -27,7 +27,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Every `test result:` line reports `ok`, with seven tests ignored because
+Every `test result:` line reports `ok`, with eight tests ignored because
 they need a model file or reference dumps. Then run the binary:
 
 ```sh
@@ -57,8 +57,9 @@ let q = file.tensor_blocks::<BlockQ8_0>("blk.0.attn_q.weight")?;
 println!("{} blocks", q.len());
 ```
 
-The `scribe` binary has one command, `dump-logits`, which writes logits and
-activations for comparison with llama.cpp. See the [CLI reference](docs/reference/cli.md).
+The `scribe` binary has two commands. `scribe info <FILE>` prints a GGUF file's
+metadata and tensor table. `dump-logits` writes logits and activations for
+comparison with llama.cpp. See the [CLI reference](docs/reference/cli.md).
 
 ## Documentation
 
