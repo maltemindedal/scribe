@@ -6,7 +6,8 @@ the align-1 block structs are implemented. `model` runs a scalar `f32` forward
 pass for F32 `llama` files. `xtask` fetches pinned models, and
 `bench` compares reference dumps. The `scribe` binary has two commands,
 `info` and `dump-logits`. `sampler` picks tokens and matches stop strings, but no command
-uses it yet. The tokenizer, engine, and server crates are stubs whose
+uses it yet. `tokenizer` loads a vocabulary, but does not turn text into ids
+yet. The engine and server crates are stubs whose
 boundaries are fixed in their manifests and crate docs.
 
 The project goal, milestones and build order live in the
@@ -18,7 +19,7 @@ The project goal, milestones and build order live in the
 |---|---|---|
 | `gguf` | GGUF file parsing, mmap, tensor views | Header parser, files in owned memory or mapped (both through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
 | `mapfile` | Bounded owned file reads, and a read-only private mapping; the only `mmap` call | `read_file`, `Mapped::open`, the advise and lock calls. One `unsafe` block. |
-| `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Stub |
+| `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Loads the vocabulary, merges and special tokens of byte-level BPE files with the defaults of the pinned llama.cpp, and cuts a text at special tokens ([rules](../tokenizer.md#loading-a-vocabulary)). The pre-tokenizer, the merge loop, decoding, SentencePiece and chat templates are not built. |
 | `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs ([numerics](../numerics.md)), with a Q8_0 embedding row lookup. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` does not use these yet. Quantised and SIMD dot products and the thread pool are not built. |
 | `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights and full-recompute `f32` forward pass for F32 `llama` files. It does not run Qwen models, quantised weights or `rope_freqs.weight`, and has no KV cache. |
 | `sampler` | Logit processing and token sampling | The sampling chain with a seeded draw, and stop strings with holdback. Not connected to `model`. |
@@ -35,7 +36,7 @@ _As of 2026-10; source of truth: each crate's `Cargo.toml` `description` and
 (which depends on `libc`) and on no workspace crate. `model` depends on
 `gguf` and `kernels`. Its tests also use `bench`. `cli` depends on `bench`,
 `gguf` and `model`; it takes the dump writer from `bench`, so `scribe` writes
-the format `compare` reads. No other crate depends on another, and the
+the format `compare` reads. `tokenizer` depends on `gguf`. No other crate depends on another, and the
 crates.io packages `memmap2` and `libc` are the only third-party
 dependencies. `gguf`'s tests also enable the `kernels` feature `testing`,
 which adds a `Block` whose id is not a ggml type. See [ADR

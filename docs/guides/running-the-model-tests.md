@@ -4,7 +4,7 @@ Some tests check Scribe against real model files. They are marked
 `#[ignore]`, so `cargo test --workspace` skips them. This guide shows how to
 fetch the models they need and run them.
 
-Today there are ten such tests:
+Today there are eleven such tests:
 
 - `parses_qwen3_0_6b_q8_0` in
   [`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs) parses
@@ -52,6 +52,10 @@ Today there are ten such tests:
   cards, checks the tensor count of every type, and compares the text for
   `stories260K.gguf` with `crates/cli/tests/golden/stories260K.txt`. It needs
   `python3`.
+- `vocabularies_match_the_llama_cpp_goldens` in
+  [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)
+  loads the vocabularies of Qwen3-0.6B and SmolLM2-135M and compares them with
+  the [tokenizer goldens](../tokenizer.md#checking).
 - `llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy`
   in [`crates/bench/tests/kld.rs`](../../crates/bench/tests/kld.rs) needs the
   llama.cpp reference dumps for stories15M-q8_0 and Qwen3-0.6B-Q8_0. Write
@@ -95,16 +99,17 @@ model tests and residency controls. It prints one `rss` line per way to open
 the file (`mapped`, `owned` and `inspection`), and an `UNAVAILABLE` line for
 each check that the platform cannot make. Any such line fails the run on Linux.
 To run just the positive tests directly,
-use the three commands below.
+use the four commands below.
 
 ```sh
 cargo test -p gguf -- --ignored --skip seeded_header_mutations_do_not_panic --exact
 cargo test -p gguf --test conformance --profile mutation -- --ignored --exact seeded_header_mutations_do_not_panic
 cargo test -p cli --test info -- --ignored
+cargo test -p tokenizer --test goldens -- --ignored
 ```
 
 `--ignored` runs only the ignored tests. The second command uses the mutation
-profile named above. Expected result, across all three commands:
+profile named above. Expected result, across all four commands:
 
 ```text
 test card_matches_committed_goldens ... ok
@@ -116,9 +121,10 @@ test open_qwen3_does_not_resident_the_file ... ok
 test owned_qwen3_holds_one_copy_of_the_file ... ok
 test inspecting_qwen3_reads_only_the_header ... ok
 test info_matches_the_ci_models ... ok
+test vocabularies_match_the_llama_cpp_goldens ... ok
 ```
 
-The lines above are the ignored `gguf` and `cli` tests. Cargo may print them in a
+The lines above are the ignored `gguf`, `cli` and `tokenizer` tests. Cargo may print them in a
 different order.
 
 ## 3. Regenerate the header-card goldens

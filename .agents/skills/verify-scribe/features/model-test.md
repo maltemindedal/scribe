@@ -18,6 +18,8 @@ The ignored test `stories260k_every_header_prefix_is_an_error` checks that `stor
 
 The ignored test `info_matches_the_ci_models` in the `cli` crate runs `scribe info` on the four CI models. It compares the JSON with the header cards, checks the tensor count of every type, and compares the text for `stories260K` with `crates/cli/tests/golden/stories260K.txt`. It needs `python3`.
 
+The ignored test `vocabularies_match_the_llama_cpp_goldens` in the `tokenizer` crate loads the vocabularies of Qwen3-0.6B and SmolLM2-135M. It compares where a text is cut at special tokens with every line of `tests/golden/tokenizer/<stem>.jsonl`, and the ids with the lines that need no pre-tokenizer. It also checks the stop tokens, the tokens that are never sampled, and the error for the two stories models.
+
 ## Sub-features
 
 - `parse-qwen3` runs `parses_qwen3_0_6b_q8_0`, which reports `ok`.
@@ -30,10 +32,11 @@ The ignored test `info_matches_the_ci_models` in the `cli` crate runs `scribe in
 - `header-mutations` runs `seeded_header_mutations_do_not_panic`, which reports `ok`.
 - `stories260k-prefixes` runs `stories260k_every_header_prefix_is_an_error`, which reports `ok`.
 - `info-models` runs `info_matches_the_ci_models`, which reports `ok`.
+- `tokenizer-goldens` runs `vocabularies_match_the_llama_cpp_goldens`, which reports `ok` and prints one `goldens model=` line per model with the number of lines compared.
 
 ## How to get to it (user POV)
 
-- Run the three `cargo test` commands in section 2 of `docs/guides/running-the-model-tests.md`.
+- Run the four `cargo test` commands in section 2 of `docs/guides/running-the-model-tests.md`.
 - To see the `rss ` lines, add `--nocapture` to the debug command.
 
 ## Driving it with verify.sh
@@ -42,7 +45,7 @@ Preconditions:
 
 - `verify.sh models` passed, so the four CI GGUF files are in the models directory.
 
-- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS owned_qwen3_holds_one_copy_of_the_file passes`, `PASS inspecting_qwen3_reads_only_the_header passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, `PASS info_matches_the_ci_models passes`, `PASS resident-set report in <mode> mode` for `mapped`, `owned` and `inspection`, and `PASS eager populate of the model file fails the resident-set check`.
+- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS owned_qwen3_holds_one_copy_of_the_file passes`, `PASS inspecting_qwen3_reads_only_the_header passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, `PASS info_matches_the_ci_models passes`, `PASS vocabularies_match_the_llama_cpp_goldens passes`, `PASS resident-set report in <mode> mode` for `mapped`, `owned` and `inspection`, and `PASS eager populate of the model file fails the resident-set check`.
 - **Proof.** `model-test.stdout`, `model-test-mutation.stdout`, `model-test.rss`, and `model-test-eager.exit` in the artifacts directory. `model-test.rss` has the three `rss ` lines, one per mode. `model-test.unavailable` lists the checks that the platform cannot make. `model-test-eager.exit` is 101. The transcript must identify the failed resident test and the VmRSS growth assertion.
 
 ## Gotchas

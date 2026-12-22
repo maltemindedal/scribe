@@ -1,9 +1,10 @@
-# Tokenizer goldens
+# Tokenizer
 
-The texts and token ids that Scribe's tokenizer has to reproduce. The
-tokenizer itself is not built yet
-([roadmap](https://github.com/maltemindedal/scribe/issues/1)). This page
-describes the test data, which comes from llama.cpp.
+What the `tokenizer` crate does, and the texts and token ids that it has to
+reproduce. The crate loads a vocabulary and cuts a text at special tokens. It
+does not turn a text into ids yet
+([roadmap](https://github.com/maltemindedal/scribe/issues/1)). The
+[test data](#files) comes from llama.cpp.
 
 ## Scribe follows llama.cpp
 
@@ -20,6 +21,88 @@ inside `llama-cpp-python` 0.3.36, whose commit is unknown, and neither its
 strings nor its Hugging Face version are in this repository
 ([report](../research/report.md)). The data below does not repeat that count.
 Hugging Face was not run for it.
+
+## Loading a vocabulary
+
+`Tokenizer::from_gguf` follows `llama_vocab::impl::load` in
+`src/llama-vocab.cpp` at the commit in [`PIN`](../tools/llama.cpp/PIN). A
+missing key gets the value that llama.cpp uses, and a wrong token type is
+corrected as llama.cpp corrects it. The tokenizer owns its data and does not
+borrow the file.
+
+`tokenizer.ggml.model` must be `gpt2`. `llama`, which is SentencePiece, is not
+supported yet ([#18](https://github.com/maltemindedal/scribe/issues/18)).
+`tokenizer.ggml.pre` must be one of these:
+
+| `tokenizer.ggml.pre` | Preset | Adds BOS without `add_bos_token` | Whole words skip the merges |
+|---|---|---|---|
+| `qwen2` | `Qwen2` | no | no |
+| `qwen35` | `Qwen35` | no | no |
+| `llama-bpe`, `llama3`, `lfm2` | `Llama3` | yes | yes |
+| `smollm` | `Smollm` | no | no |
+| `gpt-2` | `Gpt2` | no | no |
+
+No preset adds EOS by default.
+
+### Special tokens
+
+- **Corrected types.** Every token whose text is in the loader's list of
+  end-of-generation texts becomes a control token. So does one token for each
+  fill-in-the-middle role, found by its text when the file has no id for the
+  role. So `</s>` in Qwen3 is one token when `parse_special` is true, although
+  the file stores it as a normal token. The gpt-oss channel tokens become
+  user-defined.
+- **Two exceptions.** `<|end|>` becomes user-defined beside gpt-oss's
+  `<|return|>` and `<|call|>`, and `</s>` becomes normal beside
+  `<|tool_response>` or a `<|plamo:eos|>` that is the EOS token. Neither is then
+  a stop token.
+- **Stop tokens.** `Vocab::end_of_generation` has more tokens than the EOS id
+  in the file. For Qwen3 it is `</s>`, `<|endoftext|>`, `<|im_end|>`,
+  `<|fim_pad|>`, `<|repo_name|>` and `<|file_sep|>`. For SmolLM2 it is
+  `<|endoftext|>`, `<|im_end|>` and `<reponame>`.
+- **Cutting a text.** `Vocab::partition` cuts out the longest token first,
+  everywhere in the text, and then the next one from what is left. Length is in
+  bytes. Control and unknown tokens are found only with `parse_special`,
+  user-defined tokens always, and unused tokens never.
+- **Never sampled.** `Vocab::never_sample` lists the unused tokens that are not
+  stop tokens. For Qwen3 these are the padding rows 151,669 to 151,935.
+  `sampler::Sampler::new` takes the list. llama.cpp has no such rule.
+
+### Where Scribe differs
+
+These files load in llama.cpp and are errors in Scribe:
+
+- A missing `tokenizer.ggml.pre`, `default`, and every name that is not in the
+  table.
+- A special-token id outside the vocabulary. llama.cpp warns and uses its
+  default.
+- `token_type` or `scores` with more elements than there are tokens.
+- A merge that is not two texts with one space between them, or whose left
+  part, right part or result is not a token.
+- A token with a NUL byte. llama.cpp cuts the text there.
+- A `general.name` or `general.architecture` that can make llama.cpp strip the
+  whitespace beside special tokens, such as a name with `phi-3` in it. Scribe
+  goes by the name alone.
+
+A repeated token is an error here and stops the process in llama.cpp.
+
+Three choices are not in the file format:
+
+- Without a BOS or EOS id, llama.cpp takes id 11, which is Falcon's. Scribe has
+  no BOS or EOS then, and a file that asks to add the missing token is an error.
+- When several texts of one list are tokens, llama.cpp takes the first in the
+  order of a hash map. Scribe takes the first in the list. This decides which
+  of them is the end-of-turn token, and for the fill-in-the-middle tokens also
+  which one is corrected and, for the pad, repository and separator tokens,
+  which one is a stop token.
+- Special tokens of equal length are cut out in the order of their ids.
+  llama.cpp leaves this to an unstable sort.
+
+Not read, because they change neither the ids of a BPE text nor the stop
+tokens: the unknown, separator and mask ids, `add_sep_token`,
+`add_space_prefix`, `remove_extra_whitespaces`, the normalizer keys and
+llama.cpp's `clean_spaces` flag, which only its detokenizer uses.
+`suppress_tokens`, which llama.cpp's sampler bans, is not read either.
 
 ## Files
 
@@ -68,7 +151,9 @@ Swedish legal text, CJK, emoji, combining marks, unassigned code points,
 control characters, special-token strings, other scripts, punctuation, and
 long texts with one of about 10 KB.
 
-To add a text, append a line and run the generator. A text needs one spelling
+To add a text, append a line and run the generator. A text that the test of
+the vocabulary loader compares also raises the counts in
+[`goldens.rs`](../crates/tokenizer/tests/goldens.rs). A text needs one spelling
 only, so the checker prints the line to use when an escape is missing.
 
 ### Code-point sweep
@@ -134,10 +219,12 @@ There `add_special` does matter: both models ask for a BOS token.
 |---|---|---|
 | `python3 tools/tokenizer/check_golden.py` | Python only | A missing, incomplete or edited file, metadata that disagrees with the pins, and a changed known id. |
 | `python3 tools/tokenizer/gen_golden.py --check` | The llama.cpp build and the models | Any id, hash or text that differs from what llama.cpp gives now. It writes nothing. |
+| `cargo test -p tokenizer --test goldens -- --ignored` | Qwen3 and the other [CI models](guides/running-the-model-tests.md) | A text that Scribe cuts at other places than llama.cpp, for every line. Another id, for the lines that are only special tokens and runs of ASCII letters, which need no pre-tokenizer. |
 | `python3 tools/tokenizer/diagnose.py` | The llama.cpp source and Qwen3 | A Qwen3 id that the independent Python port gives differently. |
 
-Ordinary CI runs only the first, and the tests that show it can fail, as part
-of `cargo test --workspace`. It has no llama.cpp. If somebody changes an id
+CI runs the first, and the tests that show it can fail, as part of
+`cargo test --workspace`. It runs the Rust test with the other model tests. It
+has no llama.cpp. If somebody changes an id
 and also updates the hash in `<model>.meta.json`, only
 `gen_golden.py --check` notices.
 
@@ -158,5 +245,9 @@ covers the `qwen2` preset only.
   128247) as a normal token. llama.cpp's loader makes it a control token,
   because it knows the text as an end of generation. So `</s>` is one token
   when `parse_special` is true.
+- **Bytes without a token.** SmolLM2 has no token for 21 bytes: 04, 06, 13, 14,
+  16, 1D, C0, C1, F1, F2 and F5 to FF. llama.cpp leaves such a byte out of the
+  ids without an error, so the ids of a text with U+0004 or U+50000 do not
+  decode to the same text.
 - **Unused tokens.** Qwen3's `[PAD151669]` and the other padding tokens are
   never recognised in a text.

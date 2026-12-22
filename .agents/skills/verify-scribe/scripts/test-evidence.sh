@@ -22,7 +22,8 @@ fi
 for name in parses_qwen3_0_6b_q8_0 tensor_bytes_over_every_qwen3_tensor_is_a_lookup \
   open_qwen3_does_not_resident_the_file owned_qwen3_holds_one_copy_of_the_file \
   inspecting_qwen3_reads_only_the_header card_matches_committed_goldens \
-  stories260k_every_header_prefix_is_an_error info_matches_the_ci_models; do
+  stories260k_every_header_prefix_is_an_error info_matches_the_ci_models \
+  vocabularies_match_the_llama_cpp_goldens; do
   echo "test $name ... ok"
 done
 [ "$scenario" != skip ] || echo 'test extra ... ignored'
