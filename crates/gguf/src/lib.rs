@@ -6,14 +6,16 @@
 //! [`Gguf::parse`] reads a GGUF v2/v3 header, metadata and tensor-info table
 //! from any byte slice, treating the input as hostile. [`GgufFile::open`]
 //! maps a file and parses that slice. Parsing is at least as strict as
-//! llama.cpp's `gguf.cpp`: every count is checked against the remaining
-//! bytes before anything is allocated, all offset arithmetic is checked,
-//! and tensor data must be laid out in info order with no gaps.
+//! `gguf.cpp` in llama.cpp b11576, the build pinned in `tools/llama.cpp/PIN`:
+//! every count is checked against the remaining bytes before anything is
+//! allocated, all offset arithmetic is checked, and tensor data must be laid
+//! out in info order with no gaps.
 //!
-//! A few rules are stricter than llama.cpp: strings must be valid UTF-8
+//! A few rules are stricter than that build: strings must be valid UTF-8
 //! (some community files may contain invalid sequences), keys must be
-//! non-empty, and bools must be 0 or 1. Versions 2 and 3 are accepted, as in
-//! llama.cpp; their little-endian layouts are identical.
+//! non-empty, keys and tensor names must not contain a NUL byte, and bools
+//! must be 0 or 1. Versions 2 and 3 are accepted, as in llama.cpp; their
+//! little-endian layouts are identical.
 //!
 //! [`card::to_json`] renders a header card as JSON. That card is not
 //! `scribe info`.
@@ -344,6 +346,18 @@ impl<'a> Parser<'a> {
         })
     }
 
+    /// Fails if `name`, the string just read, contains a NUL byte. llama.cpp
+    /// b11576 looks names up as C strings, so it would cut the name there.
+    fn check_no_nul(&self, name: &str, field: &'static str) -> Result<()> {
+        match name.bytes().position(|b| b == 0) {
+            Some(i) => Err(err_at(
+                self.pos - name.len() + i,
+                ErrorKind::ContainsNul { field },
+            )),
+            None => Ok(()),
+        }
+    }
+
     /// Fails if `count` items of at least `min_bytes` each cannot fit in the
     /// remaining input. Called before every count-driven allocation.
     /// `at` is where the count itself was read.
@@ -427,6 +441,7 @@ impl<'a> Parser<'a> {
             if key.is_empty() {
                 return Err(err_at(key_pos, ErrorKind::EmptyKey));
             }
+            self.check_no_nul(key, "kv.key")?;
             if !seen.insert(key) {
                 return Err(err_at(key_pos, ErrorKind::DuplicateKey(key.to_owned())));
             }
@@ -547,6 +562,7 @@ impl<'a> Parser<'a> {
         for _ in 0..n {
             let name_pos = self.pos;
             let name = self.string("tensor.name")?;
+            self.check_no_nul(name, "tensor.name")?;
             if name.len() >= MAX_NAME_LEN {
                 return Err(err_at(
                     name_pos,

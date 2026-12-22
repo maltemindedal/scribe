@@ -7,7 +7,7 @@
     reason = "test code: a failed expect is the test failing"
 )]
 
-use gguf::{ErrorKind, GgmlType, Gguf, GgufFile, MapOptions, Value, ValueType};
+use gguf::{Error, ErrorKind, GgmlType, Gguf, GgufFile, MapOptions, Value, ValueType};
 use kernels::{Block, BlockQ4_0, BlockQ8_0, BlockQ8K};
 
 /// Minimal GGUF writer with hooks for producing invalid files.
@@ -319,6 +319,59 @@ fn empty_key() {
     let mut b = Builder::valid();
     b.kvs.push(kv("", 0, &[1]));
     assert_eq!(b.kind(), ErrorKind::EmptyKey);
+}
+
+/// Parses `b`, which holds the string `name` once, and checks that the error
+/// is `ContainsNul` at the first NUL byte inside that name.
+fn assert_nul_rejected(b: &Builder, name: &[u8], field: &'static str) {
+    let bytes = b.build();
+    // Search with the length prefix: the bare bytes can occur elsewhere.
+    let encoded = s(name);
+    let start = bytes
+        .windows(encoded.len())
+        .position(|w| w == encoded)
+        .expect("the file holds the name");
+    let nul = start + 8 + name.iter().position(|&c| c == 0).expect("a NUL byte");
+    let err = Gguf::parse(&bytes).expect_err("file should be rejected");
+    assert_eq!(
+        err,
+        Error {
+            offset: nul as u64,
+            kind: ErrorKind::ContainsNul { field },
+        }
+    );
+    assert_eq!(
+        err.to_string(),
+        format!("invalid GGUF at byte {nul}: {field} contains a NUL byte")
+    );
+}
+
+#[test]
+fn nul_byte_in_key() {
+    for key in ["u8\0x", "\0u8", "u8\0", "u8\0\0x"] {
+        let mut b = Builder::valid();
+        b.kvs.push(kv(key, 0, &[1]));
+        assert_nul_rejected(&b, key.as_bytes(), "kv.key");
+    }
+}
+
+#[test]
+fn nul_byte_in_tensor_name() {
+    let mut b = Builder::valid();
+    b.tensors[1].name = b"no\0rm".to_vec();
+    assert_nul_rejected(&b, b"no\0rm", "tensor.name");
+}
+
+#[test]
+fn nul_byte_in_string_value_parses() {
+    let mut b = Builder::valid();
+    b.kvs.push(kv("nul", 8, &s(b"a\0b")));
+    b.kvs.push(kv("nuls", 9, &array(8, 1, &s(b"\0c"))));
+    let bytes = b.build();
+    let g = Gguf::parse(&bytes).unwrap();
+    assert_eq!(g.get("nul"), Some(Value::String("a\0b")));
+    let nuls = g.get("nuls").unwrap().as_array().unwrap();
+    assert_eq!(nuls.strings().unwrap().collect::<Vec<_>>(), ["\0c"]);
 }
 
 #[test]
