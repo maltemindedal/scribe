@@ -1,7 +1,9 @@
 //! llama.cpp's results for the generated model, and the check against them.
 //!
-//! `compare` accepts empty and malformed evidence (#88, #101), so this check
-//! does not use it. It names every tensor and shape it expects.
+//! The `compare` binary averages over all positions, accepts an NMSE below
+//! 1e-2, and expects only what the reference index lists. This check needs
+//! more: it names every tensor and shape it expects, and holds each position
+//! to a tighter bound.
 
 use std::path::Path;
 

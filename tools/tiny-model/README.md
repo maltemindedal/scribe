@@ -55,10 +55,8 @@ cargo run -p cli -- dump-logits models/scribe-tiny-f32.gguf --ids "$(cat $ref/to
 cargo run -p bench --bin compare -- $ref /tmp/scribe-17
 ```
 
-`compare` fails only at NMSE >= 1e-2 and accepts some empty dumps
-([#88](https://github.com/maltemindedal/scribe/issues/88),
-[#101](https://github.com/maltemindedal/scribe/issues/101)). Read its NMSE
-column, and do not rely on its exit code alone.
+`compare` fails an activation only at NMSE >= 1e-2, over all positions
+together. Read its NMSE column, and do not rely on its exit code alone.
 
 ## Changing the model
 

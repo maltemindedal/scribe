@@ -3,7 +3,7 @@
 
 use bench::compare::{Band, compare};
 use bench::dump::{self, Dump, Tensor};
-use bench::kld::{kld, perturb};
+use bench::kld::{KldError, kld, perturb};
 
 fn logits(n_vocab: usize, positions: usize) -> Vec<f32> {
     (0..n_vocab * positions)
@@ -111,10 +111,57 @@ fn kld_rejects_non_finite_logits() {
     let good = [0.0f32, 1.0, 2.0];
     for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
         let b = [0.0, bad, 2.0];
-        assert!(bench::kld::kld(&good, &b, 3).is_err(), "test {bad}");
-        assert!(bench::kld::kld(&b, &good, 3).is_err(), "reference {bad}");
+        for (r, t, side) in [(&good, &b, "test"), (&b, &good, "reference")] {
+            let e = kld(r, t, 3).unwrap_err();
+            assert!(matches!(e, KldError::NonFinite { index: 1, .. }), "{e:?}");
+            assert_eq!(e.to_string(), format!("kld: {side} logit 1 is {bad}"));
+        }
     }
-    assert!(bench::kld::kld(&good, &good, 3).is_ok());
+    assert!(kld(&good, &good, 3).is_ok());
+}
+
+#[test]
+fn kld_rejects_slices_that_are_not_the_same_whole_rows() {
+    let l = [0.0f32; 6];
+    assert!(kld(&l, &l, 3).is_ok());
+    assert_eq!(kld(&l, &l, 0), Err(KldError::ZeroVocab));
+    assert_eq!(kld(&[], &[], 3), Err(KldError::Empty));
+    let reason = KldError::Length {
+        reference: 6,
+        test: 3,
+    };
+    assert_eq!(kld(&l, &l[..3], 3), Err(reason));
+    let reason = KldError::PartialRow { len: 6, n_vocab: 4 };
+    assert_eq!(kld(&l, &l, 4), Err(reason));
+}
+
+#[test]
+fn kld_does_not_change_when_a_constant_is_added_to_a_row() {
+    // At 1e30 the row's log-sum-exp rounds away ln 2, so it must not be formed.
+    for shift in [1e3, 1e30, -1e30, f32::MAX] {
+        let k = kld(&[shift, shift], &[0.0, 0.0], 2).unwrap();
+        assert_eq!((k.mean_kld, k.same_top_pct), (0.0, 100.0), "{shift}");
+    }
+    // Multiples of 1/8 stay exact after adding 4096.
+    let r: Vec<f32> = (0..64).map(|i| ((i * 37) % 64) as f32 / 8.0).collect();
+    let t: Vec<f32> = (0..64).map(|i| ((i * 23) % 64) as f32 / 8.0).collect();
+    let shifted = |v: &[f32]| v.iter().map(|x| x + 4096.0).collect::<Vec<_>>();
+    let k = kld(&r, &t, 64).unwrap();
+    assert!(k.mean_kld > 0.1, "{}", k.mean_kld);
+    assert_eq!(kld(&shifted(&r), &t, 64).unwrap(), k);
+    assert_eq!(kld(&r, &shifted(&t), 64).unwrap(), k);
+}
+
+#[test]
+fn kld_is_taken_from_the_reference_to_the_test() {
+    // The two directions of P = [0.25, 0.75] and Q = [0.5, 0.5] differ.
+    let p = [0.0, 3f32.ln()];
+    let q = [0.0, 0.0];
+    let p_to_q = 0.25 * 0.5f64.ln() + 0.75 * 1.5f64.ln();
+    let q_to_p = 0.5 * 2f64.ln() + 0.5 * (2.0 / 3.0f64).ln();
+    assert!((p_to_q - q_to_p).abs() > 1e-2);
+    assert!((kld(&p, &q, 2).unwrap().mean_kld - p_to_q).abs() < 1e-7);
+    assert!((kld(&q, &p, 2).unwrap().mean_kld - q_to_p).abs() < 1e-7);
 }
 
 #[test]
