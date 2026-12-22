@@ -10,6 +10,7 @@ affect building and testing.
 |---|---|---|---|---|
 | `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs), [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs)), `cargo xtask models fetch`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
 | `SCRIBE_EAGER_READ` | [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs) | Present or absent | Absent | When set to any value, the resident-set test opens the model with `MapOptions { populate: true }`. That prefaults the file inside `open` and the test fails; where it applies is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). `verify.sh model-test` runs the test once with the variable unset, then sets it for one extra run that must fail. |
+| `CARGO_MANIFEST_DIR` | `cargo xtask` and the tests that read repository files or `models/` | Directory path | The path compiled into the program | Cargo sets it. The repository root is two levels above it. See [Target directory](#target-directory). |
 
 ### `SCRIBE_MODELS`
 
@@ -35,6 +36,26 @@ assertion fails. Where the flag does nothing (see
 the variable unset to run the test for real. `verify.sh model-test` sets it
 for one extra run and requires that run to fail.
 
+### Target directory
+
+Use one Cargo target directory per worktree. Worktrees that share one, for
+example through a global `CARGO_TARGET_DIR`, also share compiled programs.
+Cargo compares modification times, so it can run a program built from the
+other worktree's source.
+
+`cargo xtask` and the tests read `CARGO_MANIFEST_DIR` when they run, so a
+shared program still checks the documents, `Cargo.toml` files and models of
+the worktree you run it from. Files embedded in the program, such as
+`models.toml`, stay those of the worktree that built it.
+
+`cargo run` and `cargo test` always set the variable, also when another Cargo
+process started them. It is missing or names another package only when you
+start a compiled program directly. `xtask` then uses the root it was compiled
+in, unless the variable leads to a Scribe checkout. A test uses the variable
+whenever it is set.
+
+`verify.sh doctor` prints the target directory in use.
+
 ### Verification
 
 [verify-scribe](../../.agents/skills/verify-scribe/SKILL.md) sets
@@ -52,6 +73,10 @@ components rustup installs:
 |---|---|
 | `channel` | `1.99.1` |
 | `components` | `rustfmt`, `clippy` |
+
+`verify.sh doctor` compares `rustc` with `channel`. It warns about any other
+version and fails below `rust-version`. The weekly job on current stable
+relies on the warning not being a failure.
 
 ## Workspace settings
 

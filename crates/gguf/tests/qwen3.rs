@@ -5,10 +5,18 @@ use std::path::PathBuf;
 
 use gguf::{GgmlType, Gguf, GgufFile};
 
+/// The compiled path can name another worktree that shares the target
+/// directory, so use the one Cargo sets for this run.
+fn repo_root() -> PathBuf {
+    std::env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), PathBuf::from)
+        .join("../..")
+}
+
 fn model_path(file: &str) -> PathBuf {
     let dir = std::env::var_os("SCRIBE_MODELS")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models"));
+        .unwrap_or_else(|| repo_root().join("models"));
     dir.join(file)
 }
 

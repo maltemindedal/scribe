@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::PathBuf;
 
 const UNSAFE_CRATES: &[&str] = &["kernels", "mapfile"];
 
@@ -493,9 +493,17 @@ fn problems(workspace: &str, members: &[(String, String)]) -> Vec<String> {
     out
 }
 
+/// The compiled path can name another worktree that shares the target
+/// directory, so use the one Cargo sets for this run.
+fn repo_root() -> PathBuf {
+    std::env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| env!("CARGO_MANIFEST_DIR").into(), PathBuf::from)
+        .join("../..")
+}
+
 #[test]
 fn every_member_takes_the_workspace_lints_or_is_an_unsafe_crate() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root = repo_root();
     let workspace = fs::read_to_string(root.join("Cargo.toml")).unwrap();
     let mut members = Vec::new();
     for entry in fs::read_dir(root.join("crates")).unwrap() {
@@ -515,7 +523,7 @@ fn every_member_takes_the_workspace_lints_or_is_an_unsafe_crate() {
 /// The Cargo configuration can replace a dependency too.
 #[test]
 fn the_cargo_configuration_only_defines_aliases() {
-    let cargo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.cargo");
+    let cargo = repo_root().join(".cargo");
     let config = fs::read_to_string(cargo.join("config.toml")).unwrap();
     assert_eq!(config_problems(&config), [""; 0], ".cargo/config.toml");
     // Cargo prefers the old name when both files exist.

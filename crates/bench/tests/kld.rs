@@ -79,15 +79,24 @@ fn index_rejects_paths_outside_the_dump() {
     assert!(dump::parse_index("x\tf32\t1,1,1\tx.f32\n").is_err());
 }
 
+/// The compiled path can name another worktree that shares the target
+/// directory, so use the one Cargo sets for this run.
+fn repo_root() -> std::path::PathBuf {
+    std::env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(
+            || env!("CARGO_MANIFEST_DIR").into(),
+            std::path::PathBuf::from,
+        )
+        .join("../..")
+}
+
 /// Uses the llama.cpp dumps that `tools/llama.cpp/run.sh` writes.
 #[test]
 #[ignore = "needs models/reference/llama.cpp dumps (tools/llama.cpp/run.sh)"]
 fn llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy() {
     let root = std::env::var_os("SCRIBE_MODELS")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../models")
-        });
+        .unwrap_or_else(|| repo_root().join("models"));
     for model in ["stories15M-q8_0", "Qwen3-0.6B-Q8_0"] {
         let d = Dump::open(root.join("reference/llama.cpp").join(model).join("17")).unwrap();
         let l = d.read("logits").unwrap();
