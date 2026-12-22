@@ -32,10 +32,41 @@ bound.mean_kld = 1e-10
 bound.min_same_top = 100
 ";
 
+/// The keys of a Hugging Face reference in place of those of llama.cpp.
+const VALID_2: &str = "\
+format = 2
+profile = tiny
+version = 2
+reference.engine = transformers
+reference.transformers = 5.27.1
+reference.torch = 2.16.0
+reference.dtype = float32
+reference.attn_implementation = eager
+reference.config_sha256 = dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+reference.model_sha256 = eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+test.engine = scribe
+test.architecture = qwen3
+test.mode = scalar-f32
+test.model_sha256 = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+case.1 = bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+tensor.Qcur-0 = f32 128,16
+tensor.logits = f32 3
+bound.nmse = 1e-4
+bound.max_abs = 1
+bound.max_kld = 1e-3
+bound.mean_kld = 1e-4
+bound.min_same_top = 100
+bound.near_tie = 1e-2
+";
+
 /// `VALID` with the one line that starts with `key =` changed to `line`.
 fn with(key: &str, line: &str) -> String {
+    change(VALID, key, line)
+}
+
+fn change(text: &str, key: &str, line: &str) -> String {
     let mut hits = 0;
-    let out = VALID
+    let out = text
         .lines()
         .map(|l| {
             let hit = l.split_once(" =").is_some_and(|(k, _)| k == key);
@@ -76,6 +107,92 @@ fn a_valid_profile_parses() {
     let b = p.bounds;
     assert_eq!((b.nmse, b.max_abs, b.max_kld), (1e-9, 1e-4, 1e-8));
     assert_eq!((b.mean_kld, b.min_same_top), (1e-10, 100.0));
+    // Format 1 excuses no other top token.
+    assert_eq!(b.near_tie, None);
+}
+
+#[test]
+fn a_valid_transformers_profile_parses() {
+    let p = Profile::parse(VALID_2).unwrap();
+    assert_eq!(p.bounds.near_tie, Some(1e-2));
+    assert_eq!(p.tensors[0].ne(17), [128, 16, 17, 1]);
+    assert_eq!(p.tensors[0].values(), 2048);
+    assert_eq!(p.tensors[1].ne(17), [3, 17, 1, 1]);
+    assert_eq!(p.tensors[1].values(), 3);
+    for (key, value) in [
+        ("engine", "transformers"),
+        ("dtype", "float32"),
+        ("attn_implementation", "eager"),
+    ] {
+        assert!(p.reference.contains(&(key.to_owned(), value.to_owned())));
+    }
+}
+
+#[test]
+fn a_transformers_profile_must_fix_every_key_that_decides_the_reference() {
+    for key in [
+        "reference.engine",
+        "reference.transformers",
+        "reference.torch",
+        "reference.dtype",
+        "reference.attn_implementation",
+        "reference.config_sha256",
+        "reference.model_sha256",
+        "test.model_sha256",
+        "bound.near_tie",
+    ] {
+        refused(&change(VALID_2, key, ""), &format!("`{key}` is missing"));
+    }
+    for key in ["reference.config_sha256", "reference.model_sha256"] {
+        refused(
+            &change(VALID_2, key, &format!("{key} = abc")),
+            &format!("`{key}` needs 64 lowercase hex digits, not `abc`"),
+        );
+    }
+    refused(
+        &change(VALID_2, "bound.near_tie", "bound.near_tie = nan"),
+        "`bound.near_tie` needs a finite number that is at least 0, not `nan`",
+    );
+}
+
+/// A bf16 or SDPA run differs from the f32 eager one even for a perfect engine.
+#[test]
+fn a_transformers_reference_must_be_float32_and_eager() {
+    for (key, want, bad) in [
+        ("engine", "transformers", "vllm"),
+        ("dtype", "float32", "bfloat16"),
+        ("attn_implementation", "eager", "sdpa"),
+    ] {
+        let key = format!("reference.{key}");
+        refused(
+            &change(VALID_2, &key, &format!("{key} = {bad}")),
+            &format!("`{key}` must be `{want}` in format 2, not `{bad}`"),
+        );
+    }
+}
+
+#[test]
+fn a_tensor_has_a_width_and_in_format_2_perhaps_heads() {
+    const NAME: &str = "tensor.Qcur-0";
+    let huge = format!("f32 {},2", usize::MAX);
+    for bad in ["f32 128,0", "f32 128,", "f32 128,16,1", "f32 0,16", &huge] {
+        refused(
+            &change(VALID_2, NAME, &format!("{NAME} = {bad}")),
+            &format!("`{NAME}` needs a type and a width, not `{bad}`"),
+        );
+    }
+    refused(
+        &with("tensor.l_out-0", "tensor.l_out-0 = f32 128,16"),
+        "`tensor.l_out-0` needs a type and a width, not `f32 128,16`",
+    );
+}
+
+#[test]
+fn format_1_has_no_near_tie_bound() {
+    refused(
+        &format!("{VALID}bound.near_tie = 1e-2\n"),
+        "`bound.near_tie` needs format 2",
+    );
 }
 
 #[test]
@@ -154,8 +271,8 @@ fn malformed_lines_are_refused() {
     for (key, line, want) in [
         (
             "format",
-            "format = 2",
-            "format `2` is not supported, only `1`",
+            "format = 3",
+            "format `3` is not supported, only `1` and `2`",
         ),
         (
             "version",

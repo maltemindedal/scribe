@@ -3,7 +3,7 @@
 //!
 //! Each index line is `name<TAB>ggml_type<TAB>ne0,ne1,ne2,ne3<TAB>file`,
 //! with dimensions in ggml order (`ne0` varies fastest). `ggml_type` records
-//! the type the tensor had inside llama.cpp; the file always holds `f32`.
+//! the type the tensor had in the engine that wrote it; the file always holds `f32`.
 //! Logits are the tensor `logits` with `ne0 = n_vocab`, `ne1 = n_tokens` and
 //! `ne2 = ne3 = 1`.
 //!

@@ -165,7 +165,8 @@ repeat it. The report prints the SHA-256 of all three.
 ### Adding a profile
 
 Add a profile in the same change as the first test that runs it. These are
-planned and do not exist yet: `f32` against Hugging Face (#20, #23), Q8_0 on the
+planned and do not exist yet: `f32` against Hugging Face (#23, with the
+[reference](../reference/README.md#accepting) of #20), Q8_0 on the
 same GGUF file (#24), the KV cache (#25) and SIMD against scalar kernels
 (#29 to #31). Asking for one is an error.
 
@@ -184,8 +185,8 @@ Never change a published profile. A new bound, reference or tensor list is a new
 version, in a change of its own, and the old one stays so that earlier results
 can be repeated. A value that differs between the two sides, such as another
 weight file, is allowed only by writing both values into the profile. Format 1
-covers llama.cpp references with logits. A profile that needs something else
-extends the format.
+covers llama.cpp references with logits, and format 2 Hugging Face ones. A
+profile that needs something else extends the format.
 
 ## Gotchas
 
@@ -206,7 +207,8 @@ extends the format.
   is F32. On the generated F32 model that alone gives an NMSE of up to 1.6e-6
   at 17 tokens. With `-ctk f32 -ctv f32 -fa off` the largest is 1.0e-12. The
   Qwen3 and stories15M dumps keep the defaults, and `llama_args` in their
-  `BUILD_INFO` does not show that.
+  `BUILD_INFO` does not show that. The [effect on Qwen3](../reference/README.md#results)
+  is about the same.
 - **Dumps are tied to the ISA.** The kernels' summation order follows the ISA.
   On the same box, a native (AVX-512, `-nr`) Qwen3 dump differs from the
   AVX2 one by mean KLD 1.5e-3. Compare dumps from the same `cmake_flags`,
@@ -223,5 +225,5 @@ extends the format.
 - If `SOURCE_DATE_EPOCH` is set, llama.cpp turns `GGML_NATIVE` off.
   `build.sh` warns about it.
 - The dump format is plain TSV, not JSON, because only `server` may depend
-  on `serde_json`. #20's Hugging Face dumps should write the same `index.tsv`
-  so that the same comparator reads both.
+  on `serde_json`. The [Hugging Face dumps](../reference/README.md) have the same
+  `index.tsv`, so the same comparator reads both.

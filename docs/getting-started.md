@@ -16,7 +16,8 @@ You need:
 
 - **Git**, to clone the repository.
 - **rustup**, the Rust toolchain installer, from <https://rustup.rs>.
-- **Python 3**, for the tests that read the JSON of `scribe info` and check the
+- **Python 3**, for the tests that read the JSON of `scribe info`, run the
+  [reference tools](../tools/reference/README.md) with `bench`, and check the
   [tokenizer goldens](tokenizer.md). It needs no packages.
 
 You do not need to install a specific Rust version yourself. The repository

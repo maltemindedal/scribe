@@ -15,7 +15,7 @@ use bench::accept::{self, Failure, Report};
 use bench::dump::{self, Tensor};
 use bench::evidence::{self, Run};
 use bench::kld::perturb;
-use bench::profile::Profile;
+use bench::profile::{Expected, Profile};
 
 const DIGEST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -465,9 +465,9 @@ fn a_test_value_that_is_not_finite_fails_at_its_position() {
     }
 }
 
-/// Unusable tensors are found before the numbers of an earlier case count.
+/// The earlier case breaks a bound, and still there is no verdict.
 #[test]
-fn an_unusable_tensor_is_refused_before_scoring() {
+fn an_unusable_tensor_is_refused_whatever_was_scored_before_it() {
     let bytes = |row: [f32; 4]| -> Vec<u8> {
         let row: Vec<u8> = row.iter().flat_map(|v| v.to_le_bytes()).collect();
         row.repeat(3)
@@ -517,6 +517,168 @@ fn a_changed_top_token_is_named_by_its_first_position() {
         (failure.metric, failure.position),
         ("min_same_top", Some(1))
     );
+}
+
+/// A tensor with heads has its positions in `ne2`.
+#[test]
+fn a_tensor_with_heads_is_scored_by_position() {
+    let pair = scratch();
+    let q = |last: f32| Tensor {
+        ne: [2, 2, 3, 1],
+        data: [1.0, 2.0, 2.0, 4.0, 1.0, 2.0, 2.0, 4.0, 1.0, 2.0, 2.0, last].to_vec(),
+    };
+    let logits = Tensor {
+        ne: [2, 3, 1, 1],
+        data: [0.0, 1.0].repeat(3),
+    };
+    for (side, last) in [("reference", 4.0), ("test", 4.5)] {
+        let tensors = [("Qcur-7", &q(last)), ("logits", &logits)];
+        write(&pair.side(side, 3), &tensors, 3);
+    }
+    pair.edit("reference", 3, "BUILD_INFO", |_| REFERENCE_INFO.to_owned());
+    let mut profile = pair.profile(&[("nmse", "0.0099")]);
+    profile.cases.retain(|c| c.positions == 3);
+    profile.tensors.remove(1);
+    profile.tensors[0] = Expected {
+        name: "Qcur-7".to_owned(),
+        ggml_type: "f32".to_owned(),
+        width: 2,
+        heads: Some(2),
+    };
+    let failure = pair.try_accept(&profile).unwrap().failure.unwrap();
+    assert_eq!(
+        failure.to_string(),
+        "case 3, tensor Qcur-7 (layer 7), position 2: nmse is 0.01, the bound is 0.0099"
+    );
+    // The same values with the heads and the positions exchanged.
+    pair.edit("test", 3, "index.tsv", |old| {
+        old.split_once("2,2,3,1")
+            .map(|(a, b)| format!("{a}2,3,2,1{b}"))
+            .unwrap()
+    });
+    assert_eq!(
+        pair.try_accept(&profile).unwrap_err(),
+        "case 3: test: Qcur-7 is f32 [2, 3, 2, 1], not f32 [2, 2, 3, 1]"
+    );
+}
+
+/// Position 1 of the reference has its two top logits 0.005 apart, and the
+/// third far below. Position 2 is decided by 1.
+fn near_tie() -> Pair {
+    let pair = scratch();
+    let logits = Tensor {
+        ne: [3, 3, 1, 1],
+        data: vec![0.0, 0.0, 9.0, 5.0, 5.005, 1.0, 2.0, 1.0, 0.0],
+    };
+    for side in ["reference", "test"] {
+        write(&pair.side(side, 3), &[("logits", &logits)], 3);
+    }
+    pair.edit("reference", 3, "BUILD_INFO", |_| REFERENCE_INFO.to_owned());
+    pair
+}
+
+impl Pair {
+    fn accept_near_tie(&self, near_tie: Option<f64>) -> Report {
+        let mut profile = self.profile(&[("min_same_top", "100")]);
+        profile.cases.retain(|c| c.positions == 3);
+        profile.tensors.retain(|t| t.name == "logits");
+        profile.tensors[0].width = 3;
+        profile.bounds.near_tie = near_tie;
+        self.try_accept(&profile).unwrap()
+    }
+}
+
+#[test]
+fn another_top_token_is_excused_only_when_the_reference_nearly_ties_it() {
+    let pair = near_tie();
+    pair.set_row(3, "logits", 1, &[5.005, 5.0, 1.0]);
+    let report = pair.accept_near_tie(Some(1e-2));
+    assert_eq!(report.failure, None);
+    let text = report.to_string();
+    let want = "case 3: reference top-1 margin: smallest 5.000e-3 (position 1), \
+                1 of 3 positions below 0.01; other top token excused at positions: 1\n";
+    assert!(text.contains(want), "{text}");
+    assert!(text.contains(" same_top=66.67%\n"), "{text}");
+
+    // Past the bound, and in format 1, which has none.
+    for near_tie in [Some(1e-3), None] {
+        let failure = pair.accept_near_tie(near_tie).failure.unwrap();
+        assert_eq!(
+            (failure.metric, failure.position),
+            ("min_same_top", Some(1))
+        );
+    }
+
+    // The third token is no part of the tie.
+    pair.set_row(3, "logits", 1, &[5.0, 5.005, 9.0]);
+    let failure = pair.accept_near_tie(Some(1e-2)).failure.unwrap();
+    assert_eq!(
+        (failure.metric, failure.position),
+        ("min_same_top", Some(1))
+    );
+
+    // Position 2 is no near-tie, and an excused position does not hide it.
+    pair.set_row(3, "logits", 1, &[5.005, 5.0, 1.0]);
+    pair.set_row(3, "logits", 2, &[1.0, 2.0, 0.0]);
+    let failure = pair.accept_near_tie(Some(1e-2)).failure.unwrap();
+    assert_eq!(failure.position, Some(2));
+    assert!((66.6..66.7).contains(&failure.measured), "{failure}");
+}
+
+/// Position 2 of the reference has a margin of exactly 1.
+#[test]
+fn a_margin_on_the_bound_is_no_near_tie() {
+    let pair = near_tie();
+    pair.set_row(3, "logits", 2, &[1.0, 2.0, 0.0]);
+    let report = pair.accept_near_tie(Some(1.0));
+    assert_eq!(report.failure.as_ref().unwrap().position, Some(2));
+    let text = report.to_string();
+    assert!(text.contains("1 of 3 positions below 1\n"), "{text}");
+}
+
+/// Two equal logits are a tie that a bound of 0 does not excuse either.
+#[test]
+fn a_bound_of_0_excuses_nothing() {
+    let pair = scratch();
+    let row = |data: [f32; 2]| Tensor {
+        ne: [2, 3, 1, 1],
+        data: data.repeat(3),
+    };
+    for (side, data) in [("reference", [1.0, 1.0]), ("test", [0.0, 1.0])] {
+        write(&pair.side(side, 3), &[("logits", &row(data))], 3);
+    }
+    pair.edit("reference", 3, "BUILD_INFO", |_| REFERENCE_INFO.to_owned());
+    let mut profile = pair.profile(&[("min_same_top", "100")]);
+    profile.cases.retain(|c| c.positions == 3);
+    profile.tensors.retain(|t| t.name == "logits");
+    for near_tie in [None, Some(0.0)] {
+        profile.bounds.near_tie = near_tie;
+        let failure = pair.try_accept(&profile).unwrap().failure.unwrap();
+        assert_eq!((failure.metric, failure.measured), ("min_same_top", 0.0));
+    }
+}
+
+#[test]
+fn a_format_1_report_says_nothing_about_margins() {
+    let text = Pair::new().accept(STRICT).to_string();
+    assert!(!text.contains("margin"), "{text}");
+}
+
+#[test]
+fn a_nan_is_not_excused_by_a_near_tie() {
+    let pair = near_tie();
+    // The top token is another one, so the bound would excuse it.
+    pair.set_row(3, "logits", 1, &[f32::NAN, 5.005, 1.0]);
+    let mut profile = pair.profile(&[]);
+    profile.cases.retain(|c| c.positions == 3);
+    profile.tensors.retain(|t| t.name == "logits");
+    profile.tensors[0].width = 3;
+    profile.bounds.near_tie = Some(1e9);
+    let report = pair.try_accept(&profile).unwrap();
+    assert!(report.failure.is_some());
+    let text = report.to_string();
+    assert!(text.contains(" same_top=NaN%\n"), "{text}");
+    assert!(!text.contains("excused"), "{text}");
 }
 
 /// The compiled path can name another worktree that shares the target

@@ -8,10 +8,11 @@ affect building and testing.
 
 | Variable | Used by | Type | Default | Effect |
 |---|---|---|---|---|
-| `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), the three `crates/gguf/tests/resident*.rs`, [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs), [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs)), `cargo xtask models fetch`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
+| `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), the three `crates/gguf/tests/resident*.rs`, [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs), [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs)), `cargo xtask models fetch`, `cargo xtask reference`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
 | `SCRIBE_EAGER_READ` | [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs) | Present or absent | Absent | When set to any value, the resident-set test of the mapping maps the model with `MapOptions { populate: true }`. That prefaults the file inside `map_with` and the test fails; where it applies is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). `verify.sh model-test` runs the test once with the variable unset, then sets it for one extra run that must fail. |
 | `CARGO_MANIFEST_DIR` | `cargo xtask` and the tests that read repository files or `models/` | Directory path | The path compiled into the program | Cargo sets it. The repository root is two levels above it. See [Target directory](#target-directory). |
 | `SCRIBE_DEQUANT_GOLDENS` | [`crates/kernels/tests/golden.rs`](../../crates/kernels/tests/golden.rs) | Directory path | `crates/kernels/tests/golden/` | Directory of [dequantiser fixtures](../../crates/kernels/tests/golden/README.md) to test instead of the committed ones. Use an absolute path. |
+| `SCRIBE_HF_REFERENCE` | [`crates/bench/tests/hf_reference.rs`](../../crates/bench/tests/hf_reference.rs) | Directory path | A small dump that the test writes | Directory of [Hugging Face dumps](../../tools/reference/README.md#accepting) to run the acceptance controls on. Use an absolute path. |
 
 ### `SCRIBE_MODELS`
 
@@ -21,7 +22,7 @@ repository root. A relative value is resolved against the test's working
 directory, which Cargo sets to the crate directory (`crates/gguf/`), so use
 an absolute path.
 
-The llama.cpp reference tools also write dumps under
+The llama.cpp and Hugging Face reference tools also write dumps under
 `$SCRIBE_MODELS/reference/`. Keep this path separate per worktree. To share
 only verified model files, use
 [`cargo xtask models fetch --cache-dir DIR`](../../MODELS.md#reuse-downloads-across-worktrees).
