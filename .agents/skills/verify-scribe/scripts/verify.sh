@@ -90,7 +90,8 @@ doctor() {
 
 MODEL_TESTS=(
   parses_qwen3_0_6b_q8_0 tensor_bytes_over_every_qwen3_tensor_is_a_lookup
-  open_qwen3_does_not_resident_the_file card_matches_committed_goldens
+  open_qwen3_does_not_resident_the_file owned_qwen3_holds_one_copy_of_the_file
+  inspecting_qwen3_reads_only_the_header card_matches_committed_goldens
   stories260k_every_header_prefix_is_an_error info_matches_the_ci_models
 )
 MUTATION=seeded_header_mutations_do_not_panic
@@ -214,7 +215,11 @@ model_test() {
   if grep -E '^test .* \.\.\. ignored|^[[:space:]]*SKIP' "$ART/model-test.stdout" "$ART/model-test-mutation.stdout"; then
     echo "  FAIL unexpected skip in model evidence"; FAILED=1
   fi
-  expect "resident-set report is present" "$ART/model-test.stdout" "^rss vmrss_before_kib=[0-9]+ vmrss_after_open_kib=[0-9]+ "
+  # One report per way to open a file: GgufFile::map, GgufFile::open and GgufHeader.
+  local mode
+  for mode in mapped owned inspection; do
+    expect "resident-set report in $mode mode" "$ART/model-test.stdout" "^rss mode=$mode vmrss_before_kib=[0-9]+ vmrss_after_open_kib=[0-9]+ "
+  done
   grep '^rss ' "$ART/model-test.stdout" > "$ART/model-test.rss" || FAILED=1
   cat "$ART/model-test.rss"
   # A build failure can have the same exit code as a failed test.
@@ -226,6 +231,11 @@ model_test() {
     echo "  PASS eager populate of the model file fails the resident-set check"
   else
     echo "  FAIL eager control failed without the expected VmRSS assertion (exit $rc)"; FAILED=1
+  fi
+  # The tests name each check that the platform cannot make. Linux can make all of them.
+  if grep -h '^unavailable ' "$ART/model-test.stdout" "$ART/model-test-eager.stdout" > "$ART/model-test.unavailable"; then
+    sort -u "$ART/model-test.unavailable" | sed 's/^unavailable /  UNAVAILABLE /'
+    if [ "$(uname -s)" = Linux ]; then echo "  FAIL a check is unavailable on Linux"; FAILED=1; fi
   fi
 }
 

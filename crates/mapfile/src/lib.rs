@@ -1,4 +1,10 @@
-//! Read-only private mapping of a file.
+//! The two ways to hold the bytes of a file: [`read_file`] copies them into
+//! owned memory, and [`Mapped`] is a read-only private mapping.
+//!
+//! Owned memory costs the length of the file, and nothing can change it once
+//! it is read. The mapping uses the page cache's copy and reads pages when
+//! they are first used, but it is only sound under its
+//! [file contract](Mapped#file-contract).
 //!
 //! This crate and `kernels` are the only crates allowed `unsafe`. The one
 //! `unsafe` block here is the `mmap` call in [`Mapped::open`]. The crate
@@ -8,12 +14,16 @@
 //! It builds only for Unix targets. `memmap2` 0.9.11 provides `Advice`,
 //! `advise` and `lock` only under `cfg(unix)`.
 
+mod read;
+
 use std::fs::File;
 use std::io;
 use std::ops::Deref;
 use std::path::Path;
 
 use memmap2::{Advice, Mmap, MmapOptions};
+
+pub use read::{ReadError, read_file};
 
 /// A file mapped `PROT_READ` and `MAP_PRIVATE`. Derefs to its bytes.
 ///

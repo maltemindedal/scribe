@@ -7,7 +7,10 @@
     reason = "test code: a failed expect is the test failing"
 )]
 
-use gguf::{Error, ErrorKind, GgmlType, Gguf, GgufFile, GgufHeader, MapOptions, Value, ValueType};
+use gguf::{
+    DEFAULT_MAX_FILE_LEN, Error, ErrorKind, GgmlType, Gguf, GgufFile, GgufHeader, LoadOptions,
+    MapOptions, Storage, Value, ValueType,
+};
 use kernels::{Block, BlockQ4_0, BlockQ8_0, BlockQ8K};
 
 /// Minimal GGUF writer with hooks for producing invalid files.
@@ -789,7 +792,9 @@ fn unsupported_types_lists_every_kind_and_open_rejects_them() {
     let path = std::env::temp_dir().join(format!("scribe-gguf-bad-{}", std::process::id()));
     std::fs::write(&path, &bytes).unwrap();
     let err = GgufFile::open(&path).unwrap_err();
+    let mapped = GgufFile::map(&path).unwrap_err();
     let _ = std::fs::remove_file(&path);
+    assert_eq!(mapped, err);
     assert_eq!(
         err.kind,
         ErrorKind::UnsupportedTensorTypes {
@@ -836,59 +841,192 @@ fn a_header_can_be_inspected_when_open_refuses_the_file() {
     assert!(matches!(missing.kind, ErrorKind::Io { .. }));
 }
 
-#[test]
-fn open_maps_a_supported_file_and_views_share_the_mapping() {
+/// A valid file in the temp directory.
+fn valid_file(tag: &str) -> (std::path::PathBuf, Vec<u8>) {
     let bytes = Builder::valid().build();
-    let path = std::env::temp_dir().join(format!("scribe-gguf-ok-{}", std::process::id()));
-    std::fs::write(&path, &bytes).unwrap();
-    let file = GgufFile::open(&path).unwrap();
-    let file = file;
-    let from_bytes = Gguf::parse(file.bytes()).unwrap();
-    assert!(from_bytes.unsupported_types().is_empty());
-    assert_eq!(
-        from_bytes.tensors().len(),
-        file.parsed().unwrap().tensors().len()
-    );
-    assert_eq!(
-        from_bytes
-            .tensor_bytes(file.bytes(), "blk.0.w")
-            .unwrap()
-            .as_ptr(),
-        file.tensor_bytes("blk.0.w").unwrap().as_ptr()
-    );
-    #[cfg(target_os = "linux")]
-    {
-        let smaps = std::fs::read_to_string("/proc/self/smaps").unwrap();
+    let path = std::env::temp_dir().join(format!("scribe-gguf-{tag}-{}", std::process::id()));
+    std::fs::write(&path, &bytes).expect("write a temporary file");
+    (path, bytes)
+}
+
+#[test]
+fn views_share_the_bytes_of_either_storage() {
+    let (path, bytes) = valid_file("views");
+    for (file, storage) in [
+        (GgufFile::open(&path).unwrap(), Storage::Owned),
+        (GgufFile::map(&path).unwrap(), Storage::Mapped),
+    ] {
+        assert_eq!(file.storage(), storage);
+        assert_eq!(file.bytes(), bytes);
+        let from_bytes = Gguf::parse(file.bytes()).unwrap();
+        assert!(from_bytes.unsupported_types().is_empty());
+        assert_eq!(
+            from_bytes.tensors().len(),
+            file.parsed().unwrap().tensors().len()
+        );
+        let w = file.tensor_bytes("blk.0.w").unwrap();
+        assert_eq!(
+            from_bytes
+                .tensor_bytes(file.bytes(), "blk.0.w")
+                .unwrap()
+                .as_ptr(),
+            w.as_ptr()
+        );
+        let blocks = file.tensor_blocks::<BlockQ8_0>("blk.0.w").unwrap();
+        assert_eq!(blocks.len(), 4);
+        assert_eq!(blocks.as_ptr() as *const u8, w.as_ptr());
+        assert_eq!(
+            file.tensor_blocks::<BlockQ4_0>("blk.0.w").unwrap_err().kind,
+            ErrorKind::TensorTypeMismatch {
+                name: "blk.0.w".into(),
+                expected: GgmlType::Q4_0,
+                actual: GgmlType::Q8_0,
+            }
+        );
+    }
+    std::fs::remove_file(&path).unwrap();
+    for missing in [GgufFile::open(&path), GgufFile::map(&path)] {
+        let missing = missing.unwrap_err();
+        assert!(matches!(missing.kind, ErrorKind::Io { .. }));
+        assert!(!missing.to_string().contains("invalid GGUF"), "{missing}");
+    }
+}
+
+/// `/proc/self/smaps` names every file a process has mapped, so this shows
+/// that `storage` tells the truth.
+#[test]
+#[cfg(target_os = "linux")]
+fn only_the_mapping_maps_the_file() {
+    let (path, _) = valid_file("smaps");
+    let mapping = || {
         let needle = path.file_name().unwrap().to_str().unwrap();
-        let mapped = smaps
+        let smaps = std::fs::read_to_string("/proc/self/smaps").unwrap();
+        smaps
             .lines()
             .find(|line| line.contains(needle))
-            .unwrap_or_else(|| panic!("mapping for {needle} missing from smaps"));
-        assert_eq!(mapped.split_whitespace().nth(1), Some("r--p"), "{mapped}");
+            .map(str::to_owned)
+    };
+    let owned = GgufFile::open(&path).unwrap();
+    assert_eq!(mapping(), None);
+    drop(owned);
+    let mapped = GgufFile::map(&path).unwrap();
+    let line = mapping().expect("the mapping is missing from smaps");
+    assert_eq!(line.split_whitespace().nth(1), Some("r--p"), "{line}");
+    drop(mapped);
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn advice_and_locking_need_the_mapping() {
+    let (path, _) = valid_file("advice");
+    for populate in [false, true] {
+        let mapped = GgufFile::map_with(&path, MapOptions { populate }).unwrap();
+        assert_eq!(mapped.storage(), Storage::Mapped);
+        mapped.advise_willneed().unwrap();
+        mapped.advise_populate_read().unwrap();
+        mapped.advise_hugepage();
+        assert_eq!(mapped.tensor_bytes("norm").unwrap().len(), 12);
     }
+    let owned = GgufFile::open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    owned.advise_hugepage();
+    for (result, operation) in [
+        (owned.advise_willneed(), "madvise(WILLNEED)"),
+        (owned.advise_populate_read(), "madvise(POPULATE_READ)"),
+        (owned.lock(), "mlock"),
+    ] {
+        let err = result.unwrap_err();
+        assert_eq!(err.kind, ErrorKind::NotMapped { operation });
+        assert_eq!(
+            err.to_string(),
+            format!("{operation} needs a mapped file, and this one is in owned memory")
+        );
+    }
+}
+
+#[test]
+fn owned_views_do_not_change_when_the_file_does() {
+    let (path, bytes) = valid_file("rewritten");
+    let file = GgufFile::open(&path).unwrap();
     let w = file.tensor_bytes("blk.0.w").unwrap();
     let blocks = file.tensor_blocks::<BlockQ8_0>("blk.0.w").unwrap();
+    let before = w.to_vec();
+    // In place: the same file, first overwritten and then cut to nothing.
+    std::fs::write(&path, vec![0xAA; bytes.len()]).unwrap();
+    assert_eq!(file.bytes(), bytes);
+    std::fs::write(&path, []).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(file.bytes(), bytes);
+    assert_eq!(w, before);
     assert_eq!(blocks.len(), 4);
-    assert_eq!(blocks.as_ptr() as *const u8, w.as_ptr());
+    assert_eq!(file.parsed().unwrap().tensors().len(), 2);
+}
+
+/// The way the file contract allows a model to be replaced.
+#[test]
+fn mapped_views_outlive_the_name_of_the_file() {
+    let (path, bytes) = valid_file("replaced");
+    let file = GgufFile::map(&path).unwrap();
+    let w = file.tensor_bytes("blk.0.w").unwrap();
+    let new = path.with_extension("new");
+    std::fs::write(&new, []).unwrap();
+    std::fs::rename(&new, &path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let parsed = Gguf::parse(&bytes).unwrap();
+    assert_eq!(w, parsed.tensor_bytes(&bytes, "blk.0.w").unwrap());
+    assert_eq!(file.bytes(), bytes);
+}
+
+#[test]
+fn the_length_limit_applies_to_an_owned_load() {
+    let (path, bytes) = valid_file("limit");
+    let len = bytes.len() as u64;
+    let open = |max_file_len| GgufFile::open_with(&path, LoadOptions { max_file_len });
+    assert_eq!(open(len).unwrap().bytes(), bytes);
+    let over = open(len - 1).unwrap_err();
     assert_eq!(
-        file.tensor_blocks::<BlockQ4_0>("blk.0.w").unwrap_err().kind,
-        ErrorKind::TensorTypeMismatch {
-            name: "blk.0.w".into(),
-            expected: GgmlType::Q4_0,
-            actual: GgmlType::Q8_0,
+        over,
+        Error {
+            offset: 0,
+            kind: ErrorKind::FileTooLarge {
+                len,
+                limit: len - 1
+            },
         }
     );
-    file.advise_willneed().unwrap();
-    file.advise_hugepage();
-    assert!(file.advise_populate_read().is_ok());
-    let populated = GgufFile::open_with(&path, MapOptions { populate: true }).unwrap();
-    assert_eq!(populated.tensor_bytes("norm").unwrap().len(), 12);
-    drop(file);
-    drop(populated);
+    assert_eq!(
+        over.to_string(),
+        format!(
+            "the file is {len} bytes, over the limit of {} bytes for owned memory",
+            len - 1
+        )
+    );
     std::fs::remove_file(&path).unwrap();
-    let missing = GgufFile::open(path).unwrap_err();
-    assert!(matches!(missing.kind, ErrorKind::Io { .. }));
-    assert!(!missing.to_string().contains("invalid GGUF"), "{missing}");
+}
+
+/// A sparse file one byte over the default limit. Its header is valid, so
+/// both paths that do not read the payload accept it.
+#[test]
+fn the_default_limit_refuses_what_the_mapping_and_the_header_accept() {
+    let (path, _) = valid_file("sparse");
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_len(DEFAULT_MAX_FILE_LEN + 1).unwrap();
+    let over = GgufFile::open(&path).unwrap_err();
+    let mapped = GgufFile::map(&path).map(|file| file.bytes().len());
+    let header = GgufHeader::open(&path).unwrap();
+    let tensors = header.parsed().unwrap().tensors().len();
+    drop(header);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+        over.kind,
+        ErrorKind::FileTooLarge {
+            len: DEFAULT_MAX_FILE_LEN + 1,
+            limit: DEFAULT_MAX_FILE_LEN,
+        }
+    );
+    assert_eq!(LoadOptions::default().max_file_len, DEFAULT_MAX_FILE_LEN);
+    assert_eq!(mapped.unwrap() as u64, DEFAULT_MAX_FILE_LEN + 1);
+    assert_eq!(tensors, 2);
 }
 
 #[test]

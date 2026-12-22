@@ -20,18 +20,26 @@ if [[ " $* " == *' --profile mutation '* ]]; then
   exit 0
 fi
 for name in parses_qwen3_0_6b_q8_0 tensor_bytes_over_every_qwen3_tensor_is_a_lookup \
-  open_qwen3_does_not_resident_the_file card_matches_committed_goldens \
+  open_qwen3_does_not_resident_the_file owned_qwen3_holds_one_copy_of_the_file \
+  inspecting_qwen3_reads_only_the_header card_matches_committed_goldens \
   stories260k_every_header_prefix_is_an_error info_matches_the_ci_models; do
   echo "test $name ... ok"
 done
 [ "$scenario" != skip ] || echo 'test extra ... ignored'
-echo 'rss vmrss_before_kib=100 vmrss_after_open_kib=200 vmrss_after_touch_kib=300'
+for mode in mapped owned inspection; do
+  [ "$scenario" = "no-$mode" ] || echo "rss mode=$mode vmrss_before_kib=100 vmrss_after_open_kib=200 vmrss_after_touch_kib=300"
+done
+[ "$scenario" != unavailable ] || echo 'unavailable mode=owned check=mapping: no /proc/self/smaps'
 STUB
-chmod +x "$scratch/cargo"
+cat > "$scratch/uname" <<'STUB'
+#!/usr/bin/env bash
+echo "$platform"
+STUB
+chmod +x "$scratch/cargo" "$scratch/uname"
 
 check() {
   local rc=0
-  scenario="$1" PATH="$scratch:$PATH" SCRIBE_VERIFY_ARTIFACTS="$scratch/$1" \
+  scenario="$1" platform="${4:-Linux}" PATH="$scratch:$PATH" SCRIBE_VERIFY_ARTIFACTS="$scratch/$1" \
     "$verify" model-test > "$scratch/$1.log" 2>&1 || rc=$?
   if [ "$rc" != "$2" ] || ! grep -Fq "$3" "$scratch/$1.log"; then
     cat "$scratch/$1.log" >&2
@@ -44,4 +52,9 @@ check missing 1 'FAIL missing passing test seeded_header_mutations_do_not_panic'
 check accepted 1 'FAIL eager populate unexpectedly succeeded'
 check tool 1 'FAIL eager control failed without the expected VmRSS assertion'
 check skip 1 'FAIL unexpected skip'
+for mode in mapped owned inspection; do
+  check "no-$mode" 1 "FAIL resident-set report in $mode mode"
+done
+check unavailable 0 'UNAVAILABLE mode=owned check=mapping: no /proc/self/smaps' Darwin
+check unavailable 1 'FAIL a check is unavailable on Linux'
 echo 'PASS model evidence and negative control diagnostics'

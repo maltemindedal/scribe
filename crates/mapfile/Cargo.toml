@@ -1,6 +1,6 @@
 [package]
 name = "mapfile"
-description = "Read-only private file mapping; the only mmap call in Scribe"
+description = "Bounded owned file reads and a read-only private mapping; the only mmap call in Scribe"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
