@@ -1,9 +1,8 @@
 # GGUF parser reference
 
 The `gguf` crate parses a GGUF header from a byte slice and, through
-[`GgufFile::open`](#opening-a-file), from a read-only private mapping of a
-file. Tensor views borrow those bytes. Nothing is copied and nothing is
-dequantised. Source: [`crates/gguf/src/`](../../crates/gguf/src/). Block
+[`GgufFile`](#opening-a-file), from a file that it reads into memory or maps.
+Tensor views borrow those bytes. No view copies or dequantises them. Source: [`crates/gguf/src/`](../../crates/gguf/src/). Block
 layouts live in [`kernels`](../../crates/kernels/src/block.rs).
 
 For the API with full signatures, run `cargo doc -p gguf --open`.
@@ -14,10 +13,6 @@ For the API with full signatures, run `cargo doc -p gguf --open`.
 use gguf::{Gguf, GgufFile};
 use kernels::BlockQ8_0;
 
-// Nothing may truncate or write the file while the mapping is alive.
-// The result of truncation depends on the platform. SIGBUS on a later access,
-// which kills the process, is one possible result. A write is undefined
-// behaviour for the slices this returns.
 let file = GgufFile::open("models/Qwen3-0.6B-Q8_0.gguf")?;
 let model = Gguf::parse(file.bytes())?;
 assert_eq!(
@@ -34,19 +29,50 @@ views, not copies.
 
 ## Opening a file
 
-`GgufFile::open` maps the file with `PROT_READ` and `MAP_PRIVATE`, parses the
-header once, and keeps a table of each tensor's name, ggml type, and byte
-range. Later tensor lookups use that table. `open` rejects the file when any
-tensor type is not one Scribe can load. The error lists every such type, in
-tensor order, once each. `Gguf::parse` does not apply that check.
+A `GgufFile` owns the bytes of a file in one of two ways, and `storage()` says
+which. Every view it hands out borrows it, so no view can outlive the bytes.
+
+| | Owned memory: `open` | Mapping: `map` |
+|---|---|---|
+| `storage()` | `Storage::Owned` | `Storage::Mapped` |
+| Bytes | A copy that the process owns. The read finishes before `open` returns. | The page cache's copy. Pages are read when they are first used. |
+| Memory | The length of the file. The page cache can hold a second copy. | The pages in use, which the page cache shares. |
+| Length limit | `LoadOptions::max_file_len`, 4 GiB by default | None |
+| The file changes later | No effect | Breaks the [file contract](#file-contract) |
+| Failure | A typed [error](#errors) for a file over the limit, a refused allocation, a short read, or a length that changed during the read | An `Io` error if the file cannot be mapped. A file that is cut later can kill the process. |
+
+Use `open` unless the file is too large to copy and nothing writes it.
+[ADR 0005](../architecture/decisions/0005-owned-weight-storage.md) has the
+reasons and the measured times. A write during an owned read that keeps the
+length is not detected, and can leave a mix of old and new bytes.
+
+`open` takes only a regular file, because the length of a pipe or a device says
+nothing about its contents. The limit is checked against the length of the open
+file before anything is allocated. The default, `DEFAULT_MAX_FILE_LEN`, is more
+than six times the largest GGUF file in
+[`models.toml`](../../crates/xtask/models.toml). To load a longer file, pass a
+limit that is below the free memory:
+
+```rust
+let options = LoadOptions { max_file_len: 16 << 30 };
+let file = GgufFile::open_with(path, options)?;
+```
+
+Both ways parse the header once and keep a table of each tensor's name, ggml
+type, and byte range. Later tensor lookups use that table. Both reject the file
+when any tensor type is not one Scribe can load. The error lists every such
+type, in tensor order, once each. `Gguf::parse` does not apply that check.
 
 | Method | Returns |
 |---|---|
-| `open(path)` | `Result<GgufFile>`. Same as `open_with` with `MapOptions::default`. |
-| `open_with(path, MapOptions)` | `Result<GgufFile>`. `MapOptions.populate` requests `MAP_POPULATE` and prefaults the whole file. Which targets honour it is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). |
-| `bytes()` | `&[u8]` of the whole mapping. `Gguf::parse` of this slice borrows the file. |
-| `parsed()` | `Result<Gguf>` borrowing the mapping. Walks the header on every call. Tensor methods do not call it. |
-| `tensor_bytes(name)` | `Result<&[u8]>`. The slice is that tensor, from the table built at `open`, and it points into the mapping. |
+| `open(path)` | `Result<GgufFile>` in owned memory. Same as `open_with` with `LoadOptions::default`. |
+| `open_with(path, LoadOptions)` | `Result<GgufFile>` in owned memory, with the caller's `max_file_len`. |
+| `map(path)` | `Result<GgufFile>`, mapped with `PROT_READ` and `MAP_PRIVATE`. Same as `map_with` with `MapOptions::default`. |
+| `map_with(path, MapOptions)` | `Result<GgufFile>`, mapped. `MapOptions.populate` requests `MAP_POPULATE` and prefaults the whole file. Which targets honour it is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). |
+| `storage()` | `Storage::Owned` or `Storage::Mapped`. |
+| `bytes()` | `&[u8]` of the whole file. `Gguf::parse` of this slice borrows the `GgufFile`. |
+| `parsed()` | `Result<Gguf>` borrowing the `GgufFile`. Walks the header on every call. Tensor methods do not call it. |
+| `tensor_bytes(name)` | `Result<&[u8]>`. The slice is that tensor, from the table built at opening, and it points into `bytes()`. |
 | `tensor_blocks::<B>(name)` | `Result<&[B]>` when the tensor's ggml type id is `B::ID`. |
 | `output_weight()` | `Result<&[u8]>`. Bytes of `output.weight`, or of `token_embd.weight` when `output.weight` is absent. Same address as that tensor. |
 | `advise_willneed()` | `Result<()>`. `madvise(MADV_WILLNEED)` over the whole mapping. This asks the kernel to read the file in. |
@@ -54,18 +80,23 @@ tensor order, once each. `Gguf::parse` does not apply that check.
 | `advise_hugepage()` | `madvise(MADV_HUGEPAGE)`. A kernel that rejects the advice is ignored. Which targets honour it is in [`Mapped::advise_hugepage`](../../crates/mapfile/src/lib.rs). Returns `()`. |
 | `lock()` | `Result<()>`. `mlock` of the whole mapping. Fails when the lock limit is too low. |
 
+The three advice methods and `lock` need the mapping. On owned memory
+`advise_hugepage` does nothing, and the others return `NotMapped`.
+
 `GgufFile` needs a Unix target. The mapping is a `mapfile::Mapped`, and
 `memmap2` 0.9.11 provides `Advice`, `advise`, and `lock` only under
 `cfg(unix)`, so `mapfile` and `gguf` don't compile for Windows.
 
-`open` does not call the advise or lock helpers. `MapOptions::default` does
+`map` does not call the advise or lock helpers. `MapOptions::default` does
 not populate.
 
 ### Inspecting a header
 
 `GgufHeader` is for looking at a file, not for loading it. It accepts every
 known tensor type, so it can describe a file that `GgufFile::open` rejects.
-It has no access to the mapped bytes or to tensor data. `scribe info` uses it.
+It has no access to the file's bytes or to tensor data. `scribe info` uses it.
+It reads only the header, so it has no length limit and takes no memory for the
+weights.
 
 | Method | Returns |
 |---|---|
@@ -74,12 +105,14 @@ It has no access to the mapped bytes or to tensor data. `scribe info` uses it.
 
 ### File contract
 
-`open` and `open_with` are safe functions with a contract the compiler cannot
-check. Nothing may truncate or write the file for the life of the `GgufFile`.
+This contract is for the mapping: `GgufFile::map`, `GgufFile::map_with` and
+`GgufHeader::open`. It does not apply to `GgufFile::open`. These are safe
+functions with a contract the compiler cannot check. Nothing may truncate or
+write the file for the life of the `GgufFile` or `GgufHeader`.
 The result of truncation depends on the platform. `SIGBUS` on a later access,
 which kills the process, is one possible result, so do not rely on a crash to
 reveal a truncated file. A write, from this process or another, is undefined
-behaviour for the slices `open` returns. `MAP_PRIVATE` does not take a private
+behaviour for the slices it returns. `MAP_PRIVATE` does not take a private
 copy of a read-only file. To replace a model, write a new file and rename it
 over the old one.
 
@@ -95,7 +128,7 @@ Scribe loads these tensor types:
 | Plain bytes, no block struct | `f32`, `f16`, `f64`, `bf16`, `i8`, `i16`, `i32`, `i64` |
 | Blocks in `kernels` | `q4_0`, `q4_1`, `q5_0`, `q5_1`, `q8_0`, `q2_K`, `q3_K`, `q4_K`, `q5_K`, `q6_K`, `q8_K` |
 
-Every other known ggml type parses, and `open` rejects the file. That
+Every other known ggml type parses, and `GgufFile` rejects the file. That
 includes `q8_1`, the `iq` types, `tq1_0`, `tq2_0`, `mxfp4`, `nvfp4`, `q1_0`,
 and `q2_0`.
 
@@ -285,7 +318,10 @@ Two rules are less strict than in b11576:
 
 `Gguf::parse` returns `gguf::Error`, which carries the byte `offset` where the
 problem was found and an `ErrorKind`. Its `Display` output starts with
-`invalid GGUF at byte <offset>:`. `ErrorKind` is `#[non_exhaustive]`.
+`invalid GGUF at byte <offset>:`. `GgufFile` and `GgufHeader` return the same
+type. The kinds from `Io` to `NotMapped` in the table are about the file and
+not its contents, so they have no such prefix, and their `offset` is 0.
+`ErrorKind` is `#[non_exhaustive]`.
 
 | `ErrorKind` | Raised when |
 |---|---|
@@ -309,8 +345,13 @@ problem was found and an `ErrorKind`. Its `Display` output starts with
 | `UnknownTensor` | No tensor has that name. `offset` is 0. |
 | `TensorTypeMismatch` | `tensor_blocks` was asked for a different ggml type than the tensor's. `offset` is 0. |
 | `BlockLength` | The tensor's byte length is not a multiple of the block size. `offset` is 0. |
-| `UnsupportedTensorTypes` | `GgufFile::open` found one or more tensor types Scribe cannot load. The list is complete. `offset` is 0. |
-| `Io` | Opening, mapping, advising, or locking the file failed. The message names the operation and includes the OS error. It has no `invalid GGUF` prefix. |
+| `UnsupportedTensorTypes` | Opening a `GgufFile` found one or more tensor types Scribe cannot load. The list is complete. `offset` is 0. |
+| `Io` | Opening, reading, mapping, advising, or locking the file failed. The message names the operation and includes the OS error. |
+| `FileTooLarge { len, limit }` | The file is over the limit of an owned load. Nothing was allocated or read. |
+| `AllocationRefused { len }` | The allocator refused the memory for an owned load. |
+| `ShortRead { expected, read }` | The file ended early during an owned load. |
+| `FileSizeChanged { before, after }` | The length of the file changed during an owned load. |
+| `NotMapped { operation }` | Advice or `lock` was called on owned memory. |
 | `UnknownBlockId` | `Block::ID` is not a ggml type id. `offset` is 0. |
 
 Field names in errors are dotted paths such as `kv.key` or `tensor.dims`.

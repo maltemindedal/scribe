@@ -5,7 +5,8 @@
 //!
 //! [`Gguf::parse`] reads a GGUF v2/v3 header, metadata and tensor-info table
 //! from any byte slice, treating the input as hostile. [`GgufFile::open`]
-//! maps a file and parses that slice. The parsing rules follow
+//! reads a file into memory and parses that, and [`GgufFile::map`] maps it
+//! instead. The parsing rules follow
 //! `gguf.cpp` in llama.cpp b11576, the build pinned in `tools/llama.cpp/PIN`:
 //! every count is checked against the remaining bytes before anything is
 //! allocated, all offset arithmetic is checked, and tensor data must be laid
@@ -34,7 +35,7 @@ use std::collections::HashSet;
 
 pub use error::{Error, ErrorKind, Result};
 pub use ggml_type::GgmlType;
-pub use mmap::{GgufFile, GgufHeader, MapOptions};
+pub use mmap::{DEFAULT_MAX_FILE_LEN, GgufFile, GgufHeader, LoadOptions, MapOptions, Storage};
 pub use value::{Array, Strings, Value, ValueType};
 
 const MAGIC: [u8; 4] = *b"GGUF";

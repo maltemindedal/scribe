@@ -192,10 +192,10 @@ fn card_matches_committed_goldens() {
     ];
     for (file, golden) in goldens {
         let path = model_path(file);
-        let mapped =
+        let opened =
             GgufFile::open(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
         let model =
-            Gguf::parse(mapped.bytes()).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+            Gguf::parse(opened.bytes()).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
         assert_eq!(to_json(&model), golden, "{file}");
     }
 }
@@ -235,17 +235,17 @@ fn seeded_header_mutations_do_not_panic() {
 #[ignore = "needs the CI models under models/ or $SCRIBE_MODELS"]
 fn stories260k_every_header_prefix_is_an_error() {
     let path = model_path("stories260K.gguf");
-    let mapped = GgufFile::open(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    let opened = GgufFile::open(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
     let model =
-        Gguf::parse(mapped.bytes()).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        Gguf::parse(opened.bytes()).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
     let end = usize::try_from(model.tensor_data_offset()).unwrap();
     assert!(
         end <= 64 * 1024,
         "header is {end} bytes, above the 64 KiB ceiling"
     );
-    let header = mapped.bytes()[..end].to_vec();
+    let header = opened.bytes()[..end].to_vec();
     drop(model);
-    drop(mapped);
+    drop(opened);
     for len in 0..=header.len() {
         assert!(Gguf::parse(&header[..len]).is_err(), "prefix {len} parsed");
     }
@@ -268,19 +268,19 @@ fn model_path(file: &str) -> PathBuf {
 
 fn header_and_tensor_info_start(file: &str) -> (Vec<u8>, usize) {
     let path = model_path(file);
-    let mapped = GgufFile::open(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    let opened = GgufFile::open(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
     let model =
-        Gguf::parse(mapped.bytes()).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        Gguf::parse(opened.bytes()).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
     let end = usize::try_from(model.tensor_data_offset()).unwrap();
-    let info_at = tensor_info_start(mapped.bytes(), &model);
+    let info_at = tensor_info_start(opened.bytes(), &model);
     assert!(
         info_at > 4096,
         "{file} tensor info starts at {info_at}, inside the old 4096-byte window"
     );
     assert!(info_at < end, "{file} tensor info is empty");
-    let header = mapped.bytes()[..end].to_vec();
+    let header = opened.bytes()[..end].to_vec();
     drop(model);
-    drop(mapped);
+    drop(opened);
     (header, info_at)
 }
 

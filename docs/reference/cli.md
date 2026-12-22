@@ -177,9 +177,15 @@ Three more files record the run, for [`accept`](../../tools/llama.cpp/README.md#
 set, threads, architecture, numerical mode and the SHA-256 of `<MODEL>`, and
 `SHA256SUMS` for all the other files.
 
+It reads the whole model into memory, so changing the file afterwards does not
+affect the run, and `BUILD_INFO` has the hash of the bytes that were used.
+
 Errors go to stderr as `error: <message>` with exit code 1. The model and the
 ids are checked before anything is written. The command rejects:
 
+- a file over the [default limit](gguf-parser.md#opening-a-file) of 4 GiB,
+  which no option raises, one that changes length while it is read, and a pipe
+  or a device;
 - a file that is not valid GGUF, or another architecture;
 - a missing or out-of-range metadata value, any `llama.*` key it does not
   read, such as `llama.rope.scaling.type`, and any `prism.hadamard.*` or

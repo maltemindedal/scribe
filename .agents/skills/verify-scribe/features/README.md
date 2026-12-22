@@ -28,7 +28,7 @@ Each feature file has an H1 title and a one-paragraph description, then exactly 
 - [Build and test the workspace](./build-and-test.md) covers `all`, the local `pr` checks, `cargo build` and `cargo test --workspace`.
 - [Command-line tools](./cli.md) covers `scribe` output and the `gguf-card` fixture.
 - [Fetch test models](./models-fetch.md) covers the offline `model-fixture` recovery test and real `models` downloads and reuse.
-- [Real-model parser test](./model-test.md) covers the ignored Qwen3 parser tests, the resident-set check on `GgufFile::open`, and the ignored header-card tests.
+- [Real-model parser test](./model-test.md) covers the ignored Qwen3 parser tests, the resident-set checks on `GgufFile::map`, `GgufFile::open` and `GgufHeader`, and the ignored header-card tests.
 - [Header-card conformance](./conformance.md) covers `verify.sh conformance`, which compares `tools/gguf_dump.py` to the committed goldens. It is not part of `all`.
 - [llama.cpp reference dumps](./llama-cpp-reference.md) covers `tools/llama.cpp/run.sh` and the `bench` KLD/NMSE comparator.
 - [OpenAI-compatible server](./openai-server.md) is a stub until #36 lands.
