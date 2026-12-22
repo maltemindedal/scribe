@@ -1,0 +1,2 @@
+# The checker compares bytes, so no checkout may change a line ending.
+* -text

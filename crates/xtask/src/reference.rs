@@ -20,7 +20,11 @@ const TOKENS: [&str; 4] = [
 ];
 
 pub fn run(args: &[&str], root: &Path, models: &Path) -> Result<(), String> {
-    generate(&parse(args)?, root, models, &pins()?, &fetch::curl)
+    let python = parse(args)?;
+    let pins = pins()?;
+    // Only the config is ever downloaded here.
+    let curl = |url: &str, part: &Path| fetch::curl(url, part, pins.1.size);
+    generate(&python, root, models, &pins, &curl)
 }
 
 fn parse(args: &[&str]) -> Result<PathBuf, String> {

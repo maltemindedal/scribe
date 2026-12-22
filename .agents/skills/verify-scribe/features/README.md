@@ -6,7 +6,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - A Scribe checkout whose toolchain resolves to Rust 1.99 (`rustup toolchain install` reads `rust-toolchain.toml`).
 - `verify.sh doctor` exits 0.
-- Only downloading missing models needs `curl` 7.71 or newer and access to huggingface.co. The CLI and fetch fixtures use local inputs.
+- `verify.sh doctor`, and every mode that runs it, needs `curl` 8.4.0 or newer. Only downloading missing models needs access to huggingface.co. The CLI and fetch fixtures use local inputs.
 
 ## Driving conventions
 

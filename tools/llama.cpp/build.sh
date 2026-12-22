@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetch llama.cpp at the commit in PIN and build the CPU-only reference tools:
-# scribe-dump, llama-perplexity and llama-tokenize. Idempotent.
+# scribe-dump, scribe-tokenize, llama-perplexity and llama-tokenize. Idempotent.
 # Usage: tools/llama.cpp/build.sh
 set -euo pipefail
 
@@ -46,10 +46,10 @@ fi
 
 cmake -S "$HERE" -B "$BUILD" "${CMAKE_FLAGS[@]}" > "$BUILD.cmake.log" 2>&1 || { cat "$BUILD.cmake.log" >&2; exit 1; }
 cmake --build "$BUILD" -j "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)" \
-  --target scribe-dump llama-perplexity llama-tokenize > "$BUILD.build.log" 2>&1 || { tail -40 "$BUILD.build.log" >&2; exit 1; }
+  --target scribe-dump scribe-tokenize llama-perplexity llama-tokenize > "$BUILD.build.log" 2>&1 || { tail -40 "$BUILD.build.log" >&2; exit 1; }
 
 BIN="$BUILD/bin"
-for b in scribe-dump llama-perplexity llama-tokenize; do
+for b in scribe-dump scribe-tokenize llama-perplexity llama-tokenize; do
   [ -x "$BIN/$b" ] || { echo "error: $b was not built" >&2; exit 1; }
 done
 {

@@ -37,11 +37,47 @@ the CI files. Concurrent fetches wait for a directory lock on a miss.
 Downloads are verified before publication, and each reuse checks size and
 SHA-256 again. A mismatch fails without replacing the file.
 
-Changing the manifest selects a new cache directory. If a local link points
-to a previous revision that fails verification, remove only that worktree's
-link and rerun the command. Keep old cache directories while other worktrees
-still use them. If a cache file is missing, rerunning with the same cache and
-manifest restores it.
+Changing the manifest selects a new cache directory. Keep old cache
+directories while other worktrees still use them. If a cache file is missing,
+rerunning with the same cache and manifest restores it.
+
+## Limits and recovery
+
+Downloads need `curl` 8.4.0 or later. Older versions ignore the size limit
+when a response declares no length. `verify.sh doctor` fails below that
+version. Every fetch ends, because each part of it has a limit:
+
+| Limit | Value | Why |
+|---|---|---|
+| Bytes | The pinned size | A longer response cannot be the pinned file. It stops there and is not retried. |
+| Attempts | 4, with pauses of 1, 2 and 4 seconds | Covers a short network failure. Each attempt starts from an empty file. |
+| Inactivity | Less than 1 KiB/s for 60 seconds, or no data at all for 120 seconds | `curl` stops first and reports the reason. The second limit works without its help. |
+| Total time per file | 10 minutes, plus the time the file takes at 1 Mbit/s | Includes all attempts. The largest pin (1.5 GB) gets 3.5 hours. |
+| Wait for another fetch | 8 hours per file | Longer than the time limits of all pinned models together. A waiter takes a file as soon as the other fetch has published it. |
+| Redirects | 5, HTTPS only | Hugging Face redirects to its download servers. |
+
+The limits are in [`fetch.rs`](crates/xtask/src/fetch.rs).
+
+- **A fetch failed or was interrupted.** Run the command again. An
+  interrupted fetch can leave a hidden `.<file>.part`, which no other command
+  reads and the next fetch of that model replaces. Valid files stay as they are.
+- **"another fetch kept … locked".** A running fetch keeps the lock, however
+  slow it is, and the lock ends with its process. Let it finish, or stop it
+  if it hangs, then run the command again. While it downloads,
+  `lsof <directory in the message>/.*.part` shows its process. There is no
+  lock file to delete.
+- **A local link is stale.** After the cache moved, a pin changed, or a fetch
+  without `--cache-dir` finds a link to a deleted cache, the check fails and
+  asks you to delete the file. In the worktree that reports the error, remove
+  only the link, then fetch again:
+
+  ```sh
+  unlink models/<file>
+  cargo xtask models fetch --cache-dir "$HOME/.cache/scribe/models"
+  ```
+
+  `unlink` removes the link and leaves the cached file, so other worktrees
+  keep working. Do not delete or edit files in the cache to repair one worktree.
 
 ## Models
 

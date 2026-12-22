@@ -1,0 +1,60 @@
+{
+  "oracle": {
+    "name": "llama.cpp",
+    "tag": "b11576",
+    "commit": "358a420ec4ed59b6b0be08b1d1f71dd478b99a99",
+    "unicode_version": "15.1.0",
+    "unicode_table": "src/unicode-data.cpp",
+    "unicode_table_sha256": "95170cd1c105a5b41a1b2dce73b0fae8ce8011ef7897600828bb2babe8b26e5d"
+  },
+  "model": {
+    "file": "SmolLM2-135M-Instruct-Q8_0.gguf",
+    "repo": "bartowski/SmolLM2-135M-Instruct-GGUF",
+    "revision": "09816acd5d99df7be770d85ea30822623dab342c",
+    "sha256": "5a1395716f7913741cc51d98581b9b1228d80987a9f7d3664106742eb06bba83",
+    "license": "Apache-2.0"
+  },
+  "tokenizer": {
+    "model": "gpt2",
+    "pre": "smollm",
+    "n_tokens": 49152,
+    "bos_id": 1,
+    "eos_id": 2,
+    "add_bos": false,
+    "add_eos": false
+  },
+  "goldens": {
+    "flags": [
+      {
+        "add_special": false,
+        "parse_special": false
+      },
+      {
+        "add_special": false,
+        "parse_special": true
+      },
+      {
+        "add_special": true,
+        "parse_special": false
+      },
+      {
+        "add_special": true,
+        "parse_special": true
+      }
+    ]
+  },
+  "sweep": {
+    "flags": {
+      "add_special": false,
+      "parse_special": false
+    },
+    "context": "x{}y  {}'s",
+    "block_size": 256,
+    "hash": "fnv1a64"
+  },
+  "sha256": {
+    "corpus.jsonl": "07f2f4966ce7a51804225754748c43dfeba26ee0aba253dc77e23f748abaa69a",
+    "SmolLM2-135M-Instruct-Q8_0.jsonl": "1f590e5eb7d392f402d99ad7f6d25f77a162d21cd728fffe39aba7cc1a423a71",
+    "SmolLM2-135M-Instruct-Q8_0.sweep.txt": "e27e2094de3dfbb3fbfb58ba3c92ac6ac0b65bb065561e641603f914a0eb952a"
+  }
+}
