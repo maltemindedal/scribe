@@ -1,7 +1,7 @@
 # Scribe documentation
 
-Scribe is in early development: the workspace, CI, the GGUF parser and a first
-`f32` forward pass exist,
+Scribe is in early development: the workspace, CI, the GGUF parser, a first
+`f32` forward pass and a token sampler (not used by any command yet) exist,
 and the rest is planned on the [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 These docs cover only what is built.
 

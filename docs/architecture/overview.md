@@ -5,7 +5,8 @@ LLM inference engine. Today the GGUF parser, the read-only file mapping, and
 the align-1 block structs are implemented. `model` runs a scalar `f32` forward
 pass for F32 `llama` files. `xtask` fetches pinned models, and
 `bench` compares reference dumps. The `scribe` binary has one command,
-`dump-logits`. The tokenizer, sampler, engine, and server crates are stubs whose
+`dump-logits`. `sampler` picks tokens and matches stop strings, but no command
+uses it yet. The tokenizer, engine, and server crates are stubs whose
 boundaries are fixed in their manifests and crate docs.
 
 The project goal, milestones and build order live in the
@@ -20,7 +21,7 @@ The project goal, milestones and build order live in the
 | `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Stub |
 | `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs ([numerics](../numerics.md)), with a Q8_0 embedding row lookup. Quantised and SIMD kernels and the thread pool are not built. |
 | `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights and full-recompute `f32` forward pass for F32 `llama` files. It does not run Qwen models, quantised weights or `rope_freqs.weight`, and has no KV cache. |
-| `sampler` | Logit processing and token sampling | Stub |
+| `sampler` | Logit processing and token sampling | The sampling chain with a seeded draw, and stop strings with holdback. Not connected to `model`. |
 | `engine` | Slots, prefix cache, scheduler | Stub |
 | `server` | HTTP server and OpenAI-compatible API | Stub |
 | `bench` | Benchmarks, and comparison against reference dumps: the dump reader, NMSE bands and logit KL divergence (`compare` binary, see [`tools/llama.cpp`](../../tools/llama.cpp/README.md)) | Comparison tools; no benchmarks yet |
