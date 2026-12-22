@@ -18,7 +18,7 @@ The project goal, milestones and build order live in the
 | `gguf` | GGUF file parsing, mmap, tensor views | Header parser, read-only private mapping (through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
 | `mapfile` | Read-only private file mapping; the only `mmap` call | `Mapped::open`, the advise and lock calls. One `unsafe` block. |
 | `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Stub |
-| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs. Quantised and SIMD kernels and the thread pool are not built. |
+| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs ([numerics](../numerics.md)), with a Q8_0 embedding row lookup. Quantised and SIMD kernels and the thread pool are not built. |
 | `model` | Model config, weights, forward pass, KV cache | Config, weights and full-recompute `f32` forward pass for F32 `llama` files with an untied output. No Qwen3, quantised weights or KV cache. |
 | `sampler` | Logit processing and token sampling | Stub |
 | `engine` | Slots, prefix cache, scheduler | Stub |
