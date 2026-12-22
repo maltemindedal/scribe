@@ -1,10 +1,11 @@
 # 0005: Load weights into owned memory, with the mapping as an option
 
-- **Status:** Accepted, not built. Supplements
-  [ADR 0004](0004-mapfile-and-safe-open.md), whose storage design is still
-  what the code does.
-  [Issue #86](https://github.com/maltemindedal/scribe/issues/86) tracks the
-  implementation.
+- **Status:** Accepted, built in
+  [issue #86](https://github.com/maltemindedal/scribe/issues/86). Supplements
+  [ADR 0004](0004-mapfile-and-safe-open.md). `GgufFile::open` is the owned
+  read, with a default limit of 4 GiB, and `GgufFile::map` is the mapping.
+  The [reference](../../reference/gguf-parser.md#opening-a-file) describes
+  both. The text below is the decision as it was made.
 - **Source:** [issue #99](https://github.com/maltemindedal/scribe/issues/99).
   The maintainer decided this on 2026-12-22.
 

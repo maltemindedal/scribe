@@ -3,6 +3,8 @@
 - **Status:** Accepted. Supersedes the `unsafe fn open` decision, the
   `gguf` → `memmap2` dependency and the `gguf` mmap-module exception of
   [ADR 0003](0003-mmap-and-align-1-blocks.md).
+  [ADR 0005](0005-owned-weight-storage.md) makes `GgufFile::open` an owned
+  read. The mapping and its file contract are now `GgufFile::map`.
 - **Source:** [issue #70](https://github.com/maltemindedal/scribe/issues/70).
   The maintainer approved a safe `open` on 2026-11-12.
 

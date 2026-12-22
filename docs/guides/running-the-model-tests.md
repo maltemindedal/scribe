@@ -4,20 +4,28 @@ Some tests check Scribe against real model files. They are marked
 `#[ignore]`, so `cargo test --workspace` skips them. This guide shows how to
 fetch the models they need and run them.
 
-Today there are eight such tests:
+Today there are ten such tests:
 
 - `parses_qwen3_0_6b_q8_0` in
   [`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs) parses
   Qwen3-0.6B-Q8_0 and checks its tensor count, metadata count, vocabulary
   size and a set of tensor shapes.
 - `tensor_bytes_over_every_qwen3_tensor_is_a_lookup` in the same file opens
-  the model and checks that a byte lookup of every tensor matches the lengths
-  in the tensor table.
+  the model, once in owned memory and once mapped, and checks that a byte
+  lookup of every tensor matches the lengths in the tensor table.
 - `open_qwen3_does_not_resident_the_file` in
   [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs) maps
   the same file and checks that the process resident set stays far below the
   file size until a tensor is touched. It also checks that `output.weight`
   is absent and that `output_weight` returns the `token_embd.weight` bytes.
+- `owned_qwen3_holds_one_copy_of_the_file` in
+  [`crates/gguf/tests/resident_owned.rs`](../../crates/gguf/tests/resident_owned.rs)
+  reads the same file with `GgufFile::open`. It checks that the resident set
+  grows by the file, and by no second copy.
+- `inspecting_qwen3_reads_only_the_header` in
+  [`crates/gguf/tests/resident_header.rs`](../../crates/gguf/tests/resident_header.rs)
+  opens the same file with `GgufHeader`, and checks that the resident set grows
+  by little more than the header.
 - `card_matches_committed_goldens` in
   [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs)
   compares `card::to_json` with the four files in
@@ -82,7 +90,10 @@ the new bytes fail verification, `models/` has no partial file.
 ## 2. Run the ignored tests
 
 Run `.agents/skills/verify-scribe/scripts/verify.sh model-test` for the
-model tests and residency controls. To run just the positive tests directly,
+model tests and residency controls. It prints one `rss` line per way to open
+the file (`mapped`, `owned` and `inspection`), and an `UNAVAILABLE` line for
+each check that the platform cannot make. Any such line fails the run on Linux.
+To run just the positive tests directly,
 use the three commands below.
 
 ```sh
@@ -101,6 +112,8 @@ test stories260k_every_header_prefix_is_an_error ... ok
 test parses_qwen3_0_6b_q8_0 ... ok
 test tensor_bytes_over_every_qwen3_tensor_is_a_lookup ... ok
 test open_qwen3_does_not_resident_the_file ... ok
+test owned_qwen3_holds_one_copy_of_the_file ... ok
+test inspecting_qwen3_reads_only_the_header ... ok
 test info_matches_the_ci_models ... ok
 ```
 

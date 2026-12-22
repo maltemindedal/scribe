@@ -1,6 +1,11 @@
 //! Checks against the real Qwen3-0.6B-Q8_0 file. Ignored until the model
 //! downloader (#5) puts it in `models/`; run with `cargo test -- --ignored`.
 
+#![allow(
+    clippy::unwrap_used,
+    reason = "test code: a failed unwrap is the test failing"
+)]
+
 use std::path::PathBuf;
 
 use gguf::{GgmlType, Gguf, GgufFile};
@@ -63,7 +68,14 @@ fn parses_qwen3_0_6b_q8_0() {
 #[ignore = "needs models/Qwen3-0.6B-Q8_0.gguf (see #5)"]
 fn tensor_bytes_over_every_qwen3_tensor_is_a_lookup() {
     let path = model_path("Qwen3-0.6B-Q8_0.gguf");
-    let file = GgufFile::open(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    let owned = GgufFile::open(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    every_tensor_is_a_lookup(&owned);
+    drop(owned);
+    let mapped = GgufFile::map(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    every_tensor_is_a_lookup(&mapped);
+}
+
+fn every_tensor_is_a_lookup(file: &GgufFile) {
     let model = Gguf::parse(file.bytes()).unwrap();
     let names: Vec<(String, u64)> = model
         .tensors()
@@ -76,7 +88,11 @@ fn tensor_bytes_over_every_qwen3_tensor_is_a_lookup() {
     let parsed_once = once.elapsed();
     assert_eq!(again.tensors().len(), names.len());
     drop(again);
-    println!("parsed_once_us={}", parsed_once.as_micros());
+    println!(
+        "storage={:?} parsed_once_us={}",
+        file.storage(),
+        parsed_once.as_micros()
+    );
     assert_eq!(names.len(), 310);
     let expect: u64 = names.iter().map(|(_, size)| size).sum();
 

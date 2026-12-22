@@ -8,8 +8,8 @@ affect building and testing.
 
 | Variable | Used by | Type | Default | Effect |
 |---|---|---|---|---|
-| `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs), [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs), [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs)), `cargo xtask models fetch`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
-| `SCRIBE_EAGER_READ` | [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs) | Present or absent | Absent | When set to any value, the resident-set test opens the model with `MapOptions { populate: true }`. That prefaults the file inside `open` and the test fails; where it applies is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). `verify.sh model-test` runs the test once with the variable unset, then sets it for one extra run that must fail. |
+| `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), the three `crates/gguf/tests/resident*.rs`, [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs), [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs)), `cargo xtask models fetch`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
+| `SCRIBE_EAGER_READ` | [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs) | Present or absent | Absent | When set to any value, the resident-set test of the mapping maps the model with `MapOptions { populate: true }`. That prefaults the file inside `map_with` and the test fails; where it applies is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). `verify.sh model-test` runs the test once with the variable unset, then sets it for one extra run that must fail. |
 | `CARGO_MANIFEST_DIR` | `cargo xtask` and the tests that read repository files or `models/` | Directory path | The path compiled into the program | Cargo sets it. The repository root is two levels above it. See [Target directory](#target-directory). |
 | `SCRIBE_DEQUANT_GOLDENS` | [`crates/kernels/tests/golden.rs`](../../crates/kernels/tests/golden.rs) | Directory path | `crates/kernels/tests/golden/` | Directory of [dequantiser fixtures](../../crates/kernels/tests/golden/README.md) to test instead of the committed ones. Use an absolute path. |
 
@@ -29,11 +29,11 @@ only verified model files, use
 ### `SCRIBE_EAGER_READ`
 
 Used only by `open_qwen3_does_not_resident_the_file`. Any value, including an
-empty one, makes that test call `GgufFile::open_with` with `populate: true`.
-`MAP_POPULATE` prefaults the file during `open` and the resident-set
+empty one, makes that test call `GgufFile::map_with` with `populate: true`.
+`MAP_POPULATE` prefaults the file during `map_with` and the resident-set
 assertion fails. Where the flag does nothing (see
 [`Mapped::open`](../../crates/mapfile/src/lib.rs)), the test reads the mapping
-`open` returned instead, which fails the same assertion. Leave
+`map_with` returned instead, which fails the same assertion. Leave
 the variable unset to run the test for real. `verify.sh model-test` sets it
 for one extra run and requires that run to fail.
 

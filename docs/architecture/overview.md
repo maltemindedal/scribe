@@ -1,7 +1,7 @@
 # Architecture overview
 
 Scribe is a Cargo workspace of eleven crates. Each crate owns one layer of an
-LLM inference engine. Today the GGUF parser, the read-only file mapping, and
+LLM inference engine. Today the GGUF parser, owned and mapped files, and
 the align-1 block structs are implemented. `model` runs a scalar `f32` forward
 pass for F32 `llama` files. `xtask` fetches pinned models, and
 `bench` compares reference dumps. The `scribe` binary has two commands,
@@ -16,8 +16,8 @@ The project goal, milestones and build order live in the
 
 | Crate | Owns | Status |
 |---|---|---|
-| `gguf` | GGUF file parsing, mmap, tensor views | Header parser, read-only private mapping (through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
-| `mapfile` | Read-only private file mapping; the only `mmap` call | `Mapped::open`, the advise and lock calls. One `unsafe` block. |
+| `gguf` | GGUF file parsing, mmap, tensor views | Header parser, files in owned memory or mapped (both through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
+| `mapfile` | Bounded owned file reads, and a read-only private mapping; the only `mmap` call | `read_file`, `Mapped::open`, the advise and lock calls. One `unsafe` block. |
 | `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Stub |
 | `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs ([numerics](../numerics.md)), with a Q8_0 embedding row lookup. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` does not use these yet. Quantised and SIMD dot products and the thread pool are not built. |
 | `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights and full-recompute `f32` forward pass for F32 `llama` files. It does not run Qwen models, quantised weights or `rope_freqs.weight`, and has no KV cache. |
@@ -73,10 +73,9 @@ constrain:
 ## The GGUF parser
 
 `gguf::Gguf::parse` takes a `&[u8]` and returns a structure that borrows from
-it. `GgufFile::open` maps a file read-only and private, parses that mapping
-once, and keeps a tensor table for later lookups. `bytes` returns the mapping
-so a caller can parse metadata once. The parser works in four passes over the
-header:
+it. `GgufFile` owns the bytes of a file, parses them once, and keeps a tensor
+table for later lookups. `bytes` returns them so a caller can parse metadata
+once. The parser works in four passes over the header:
 
 1. **Header:** magic, version, tensor count, metadata count.
 2. **Metadata:** key-value pairs. Scalars are decoded; arrays are kept as
@@ -94,6 +93,20 @@ describe. The parser is written against llama.cpp's `gguf.cpp` rather than
 the GGUF spec prose, and the ggml type table is copied from `ggml.h`
 ([issue #7](https://github.com/maltemindedal/scribe/issues/7)). The full rule
 list is in the [GGUF parser reference](../reference/gguf-parser.md#validation-rules).
+
+### Where the bytes live
+
+Three ways to open a file are kept apart:
+
+- **Loading weights:** `GgufFile::open` reads the file into memory that it
+  owns, up to a limit. This is the default, and `scribe dump-logits` uses it.
+- **Mapping weights:** `GgufFile::map` is an explicit choice, under the
+  mapping's [file contract](../reference/gguf-parser.md#file-contract).
+- **Inspection:** `GgufHeader` reads only the header and gives no access to
+  weights. `scribe info` uses it.
+
+The [reference](../reference/gguf-parser.md#opening-a-file) compares the first
+two, and [ADR 0005](decisions/0005-owned-weight-storage.md) has the reasons.
 
 ## The forward pass
 
@@ -160,4 +173,4 @@ CI does not build either one.
 - [0002: CI checks correctness only](decisions/0002-correctness-only-ci.md)
 - [0003: Map GGUF files with memmap2, and keep blocks align-1](decisions/0003-mmap-and-align-1-blocks.md)
 - [0004: Confine mmap to mapfile, and make open a safe function](decisions/0004-mapfile-and-safe-open.md)
-- [0005: Load weights into owned memory, with the mapping as an option](decisions/0005-owned-weight-storage.md) (decided, not built)
+- [0005: Load weights into owned memory, with the mapping as an option](decisions/0005-owned-weight-storage.md)

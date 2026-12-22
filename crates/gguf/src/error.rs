@@ -1,6 +1,7 @@
 use std::fmt;
 
-/// A parse failure, with the byte offset where it was detected.
+/// A failure to open or parse a file, with the byte offset where it was
+/// detected.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
     /// Byte offset in the input where the problem was found.
@@ -127,14 +128,38 @@ pub enum ErrorKind {
     UnsupportedTensorTypes {
         types: Vec<crate::GgmlType>,
     },
-    /// Opening, mapping, advising, or locking the file failed.
+    /// Opening, reading, mapping, advising, or locking the file failed.
     ///
     /// `offset` is 0. The message is `<operation>: <OS error>`, with no GGUF
-    /// prefix. Open and mmap failures both use `opening <path>`. Advise and
-    /// lock failures use `madvise(WILLNEED)`, `madvise(POPULATE_READ)`, or
+    /// prefix. Open, read and mmap failures all use `opening <path>`. Advise
+    /// and lock failures use `madvise(WILLNEED)`, `madvise(POPULATE_READ)`, or
     /// `mlock`.
     Io {
         message: String,
+    },
+    /// The file is longer than the limit for owned memory. Nothing was
+    /// allocated or read. `offset` is 0, as in the next four.
+    FileTooLarge {
+        len: u64,
+        limit: u64,
+    },
+    /// The allocator refused the memory for the file. Nothing was read.
+    AllocationRefused {
+        len: u64,
+    },
+    /// The file ended before the length it had when it was opened.
+    ShortRead {
+        expected: u64,
+        read: u64,
+    },
+    /// The length of the file changed while it was read.
+    FileSizeChanged {
+        before: u64,
+        after: u64,
+    },
+    /// The operation needs a mapping, and the file is in owned memory.
+    NotMapped {
+        operation: &'static str,
     },
     /// `Block::ID` is not a ggml type id.
     UnknownBlockId {
@@ -155,6 +180,25 @@ impl fmt::Display for Error {
         use ErrorKind::*;
         match &self.kind {
             Io { message } => f.write_str(message),
+            FileTooLarge { len, limit } => write!(
+                f,
+                "the file is {len} bytes, over the limit of {limit} bytes for owned memory"
+            ),
+            AllocationRefused { len } => {
+                write!(f, "no memory for the {len} bytes of the file")
+            }
+            ShortRead { expected, read } => write!(
+                f,
+                "the file ended after {read} of {expected} bytes: it was cut while it was read"
+            ),
+            FileSizeChanged { before, after } => write!(
+                f,
+                "the file went from {before} to {after} bytes while it was read"
+            ),
+            NotMapped { operation } => write!(
+                f,
+                "{operation} needs a mapped file, and this one is in owned memory"
+            ),
             Truncated { field, needed } => write_invalid(
                 f,
                 self.offset,

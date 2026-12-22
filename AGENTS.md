@@ -2,9 +2,9 @@
 
 Scribe is a from-scratch LLM inference engine in Rust, built in milestones from
 the [roadmap issue #1](https://github.com/maltemindedal/scribe/issues/1). Today
-its eleven crates include the GGUF parser, mapped files, block layouts, a
-scalar `f32` forward pass, token sampler, CLI, comparison tools and xtask. A
-change has to keep every check green on both x86-64 Linux and arm64 macOS, keep
+its eleven crates include the GGUF parser, owned and mapped files, block
+layouts, a scalar `f32` forward pass, token sampler, CLI, comparison tools and
+xtask. A change has to keep every check green on both x86-64 Linux and arm64 macOS, keep
 `unsafe` where it is allowed, and leave the docs matching the code.
 
 Scribe targets Unix only (Linux, macOS, and other Unix). Windows isn't
@@ -56,6 +56,12 @@ cargo fetch --locked
   `reserve`. Tests are exempt; an integration
   test file adds a crate-level `#![allow(..., reason = "...")]`. Any other
   exception is `#[expect(lint, reason = "...")]` on the smallest item.
+- Load weights with `GgufFile::open`, which reads the file into owned memory
+  up to a limit. Use `GgufFile::map` only where nothing can write or truncate
+  the file, and outside tests say so at the call. Inspect a file with
+  `GgufHeader`, which must not read the weights. Don't use `memmap2`'s
+  `map_if_safe`
+  ([ADR 0005](docs/architecture/decisions/0005-owned-weight-storage.md)).
 - `gguf` depends on `kernels` and `mapfile`. `mapfile` depends on `memmap2`,
   and `memmap2` depends on `libc`. `mapfile` depends on no workspace crate.
   `model` depends on `gguf` and `kernels`. Its tests also use `bench`.

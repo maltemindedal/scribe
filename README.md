@@ -27,7 +27,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Every `test result:` line reports `ok`, with eight tests ignored because
+Every `test result:` line reports `ok`, with ten tests ignored because
 they need a model file or reference dumps. Then run the binary:
 
 ```sh
@@ -42,20 +42,20 @@ scribe 0.1.0
 
 ## Usage example
 
-The `gguf` crate maps a GGUF file and parses its header, metadata, and tensor table:
+The `gguf` crate reads a GGUF file into memory and parses its header, metadata, and tensor table:
 
 ```rust
 use gguf::GgufFile;
 use kernels::BlockQ8_0;
 
-// Nothing may truncate or write the file while the mapping is alive.
-// The result of truncation depends on the platform. SIGBUS on a later access,
-// which kills the process, is one possible result. A write is undefined
-// behaviour for the slices this returns.
+// Reads at most 4 GiB. `open_with` takes another limit.
 let file = GgufFile::open("models/Qwen3-0.6B-Q8_0.gguf")?;
 let q = file.tensor_blocks::<BlockQ8_0>("blk.0.attn_q.weight")?;
 println!("{} blocks", q.len());
 ```
+
+`GgufFile::map` maps the file instead, under a
+[file contract](docs/reference/gguf-parser.md#file-contract).
 
 The `scribe` binary has two commands. `scribe info <FILE>` prints a GGUF file's
 metadata and tensor table. `dump-logits` writes logits and activations for

@@ -56,8 +56,8 @@ arm64 macOS for PRs and pushes to main, with warnings denied and locked builds.
    to check the verifier without models.
 2. After these pass, CI restores its model cache. `ci-models` can fetch
    missing files. Both it and local `pr` verify hashes and reuse, require
-   all seven model results including the optimized mutation run, and check
-   residency with a failing eager-read control. For focused commands see
+   all nine model results including the optimized mutation run, and check
+   residency per storage mode with a failing eager-read control. For focused commands see
    [Running the model tests](docs/guides/running-the-model-tests.md).
 
 The merge-method check runs separately. The verifier prints its private

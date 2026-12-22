@@ -2,9 +2,13 @@
 
 The ignored test `parses_qwen3_0_6b_q8_0` parses Qwen3-0.6B-Q8_0 from a fully read buffer and checks its tensor count, metadata count, vocabulary size, and tensor shapes.
 
-The ignored test `tensor_bytes_over_every_qwen3_tensor_is_a_lookup` opens the same file and checks that a byte lookup of every tensor matches the lengths in the tensor table.
+The ignored test `tensor_bytes_over_every_qwen3_tensor_is_a_lookup` opens the same file, in owned memory and then mapped, and checks that a byte lookup of every tensor matches the lengths in the tensor table.
 
-The ignored test `open_qwen3_does_not_resident_the_file` maps the same file. It checks that VmRSS stays below the header size plus 32 MiB, that the mapping is read-only and private, and that `output_weight` is the `token_embd.weight` bytes. It prints one `rss ` line with the measured KiB counts.
+The ignored test `open_qwen3_does_not_resident_the_file` maps the same file. It checks that VmRSS stays below the header size plus 32 MiB, that the mapping is read-only and private, and that `output_weight` is the `token_embd.weight` bytes. It prints one `rss mode=mapped` line with the measured KiB counts.
+
+The ignored test `owned_qwen3_holds_one_copy_of_the_file` reads the same file with `GgufFile::open`. VmRSS must grow by more than half of the file and by less than the file, the header and 32 MiB. Where `/proc` is available, the model must not be mapped and RssFile must not grow with it. It prints one `rss mode=owned` line.
+
+The ignored test `inspecting_qwen3_reads_only_the_header` opens the same file with `GgufHeader`. VmRSS must stay below the header size plus 32 MiB, and the last tensor must end at the end of the file. It prints one `rss mode=inspection` line.
 
 The ignored test `card_matches_committed_goldens` compares `card::to_json` with `crates/gguf/tests/golden/<stem>.json` for the four CI models.
 
@@ -18,8 +22,10 @@ The ignored test `info_matches_the_ci_models` in the `cli` crate runs `scribe in
 
 - `parse-qwen3` runs `parses_qwen3_0_6b_q8_0`, which reports `ok`.
 - `tensor_bytes_over_every_qwen3_tensor_is_a_lookup` checks the 310 lookups and their combined byte count.
-- `resident-qwen3` runs `open_qwen3_does_not_resident_the_file`, which reports `ok` and prints the `rss ` line.
-- `resident-qwen3-eager` runs that same test with `SCRIBE_EAGER_READ=1`. The test opens with `MapOptions { populate: true }`. That prefaults the file inside `open`, the resident-set assertion fails, and the process exits non-zero. Where the flag does nothing (see `crates/mapfile/src/lib.rs`), the test reads the mapping `open` returned and the same assertion fails.
+- `resident-qwen3` runs `open_qwen3_does_not_resident_the_file`, which reports `ok` and prints the `rss mode=mapped` line.
+- `resident-owned` runs `owned_qwen3_holds_one_copy_of_the_file`, which reports `ok` and prints the `rss mode=owned` line.
+- `resident-inspection` runs `inspecting_qwen3_reads_only_the_header`, which reports `ok` and prints the `rss mode=inspection` line.
+- `resident-qwen3-eager` runs that same test with `SCRIBE_EAGER_READ=1`. The test maps with `MapOptions { populate: true }`. That prefaults the file inside `map_with`, the resident-set assertion fails, and the process exits non-zero. Where the flag does nothing (see `crates/mapfile/src/lib.rs`), the test reads the mapping `map_with` returned and the same assertion fails.
 - `card-goldens` runs `card_matches_committed_goldens`, which reports `ok`.
 - `header-mutations` runs `seeded_header_mutations_do_not_panic`, which reports `ok`.
 - `stories260k-prefixes` runs `stories260k_every_header_prefix_is_an_error`, which reports `ok`.
@@ -28,7 +34,7 @@ The ignored test `info_matches_the_ci_models` in the `cli` crate runs `scribe in
 ## How to get to it (user POV)
 
 - Run the three `cargo test` commands in section 2 of `docs/guides/running-the-model-tests.md`.
-- To see the `rss ` line, add `--nocapture` to the debug command.
+- To see the `rss ` lines, add `--nocapture` to the debug command.
 
 ## Driving it with verify.sh
 
@@ -36,12 +42,14 @@ Preconditions:
 
 - `verify.sh models` passed, so the four CI GGUF files are in the models directory.
 
-- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, `PASS info_matches_the_ci_models passes`, and `PASS eager populate of the model file fails the resident-set check`.
-- **Proof.** `model-test.stdout`, `model-test-mutation.stdout`, `model-test.rss`, and `model-test-eager.exit` in the artifacts directory. `model-test.rss` is the `rss ` line. `model-test-eager.exit` is 101. The transcript must identify the failed resident test and the VmRSS growth assertion.
+- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS owned_qwen3_holds_one_copy_of_the_file passes`, `PASS inspecting_qwen3_reads_only_the_header passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, `PASS info_matches_the_ci_models passes`, `PASS resident-set report in <mode> mode` for `mapped`, `owned` and `inspection`, and `PASS eager populate of the model file fails the resident-set check`.
+- **Proof.** `model-test.stdout`, `model-test-mutation.stdout`, `model-test.rss`, and `model-test-eager.exit` in the artifacts directory. `model-test.rss` has the three `rss ` lines, one per mode. `model-test.unavailable` lists the checks that the platform cannot make. `model-test-eager.exit` is 101. The transcript must identify the failed resident test and the VmRSS growth assertion.
 
 ## Gotchas
 
+- An `UNAVAILABLE` line names a mode and a check that this platform cannot make, such as reading `/proc/self/smaps` or `RssFile`. Report it as not checked there. On Linux every check is available, so such a line fails the run.
+- The three resident-set tests are separate programs, because memory that one test had freed could still count for the next.
 - Without the four CI models the tests fail rather than skip. Run `models` first.
 - `SCRIBE_MODELS` must be the same for both `models` and `model-test`.
 - `SCRIBE_EAGER_READ` is the negative run only. A normal `model-test` sets it for the eager invocation and leaves the passing invocation unset.
-- The resident-set bound is the header size plus 32 MiB. The file is 624460 KiB and the header is 5812 KiB. Five runs on the machine that added the test grew RssFile by 5312 KiB and VmRSS by 5356 KiB, with no spread. Touching the 512-byte norm tensor added 64 KiB each run. Opening with `populate: true` prefaults the file and is far above the bound.
+- The resident-set bound is the header size plus 32 MiB. The file is 624460 KiB and the header is 5812 KiB. Five runs on the machine that added the test grew RssFile by 5312 KiB and VmRSS by 5356 KiB, with no spread. Touching the 512-byte norm tensor added 64 KiB each run. Mapping with `populate: true` prefaults the file and is far above the bound.

@@ -653,7 +653,7 @@ fn the_tensors_of_the_pinned_models_pass() {
         let mut file = std::fs::File::create(&path).unwrap();
         file.write_all(&header).unwrap();
         file.set_len((header.len() + data) as u64).unwrap();
-        let mapped = GgufFile::open(&path).unwrap();
+        let mapped = GgufFile::map(&path).unwrap();
         std::fs::remove_file(&path).unwrap();
 
         let gguf = mapped.parsed().unwrap();

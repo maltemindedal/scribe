@@ -66,13 +66,15 @@ cargo test --workspace
 ```
 
 Every `test result:` line reports `ok`. Most crates have no tests yet; the
-GGUF parser's tests do the work. Eight tests are reported as ignored. Cargo
+GGUF parser's tests do the work. Ten tests are reported as ignored. Cargo
 may print them in a different order:
 
 ```text
 test parses_qwen3_0_6b_q8_0 ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf (see #5)
 test tensor_bytes_over_every_qwen3_tensor_is_a_lookup ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf (see #5)
 test open_qwen3_does_not_resident_the_file ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf (see #5)
+test owned_qwen3_holds_one_copy_of_the_file ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf (see #5)
+test inspecting_qwen3_reads_only_the_header ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf (see #5)
 test card_matches_committed_goldens ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test seeded_header_mutations_do_not_panic ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test stories260k_every_header_prefix_is_an_error ... ignored, needs the CI models under models/ or $SCRIBE_MODELS

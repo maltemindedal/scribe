@@ -38,7 +38,7 @@ These docs cover only what is built.
 | [ADR 0002: CI checks correctness only](architecture/decisions/0002-correctness-only-ci.md) | Why CI never measures performance and what runs where. | Contributors |
 | [ADR 0003: Map GGUF files with memmap2, and keep blocks align-1](architecture/decisions/0003-mmap-and-align-1-blocks.md) | Why `gguf` maps with `memmap2`, why block structs live in `kernels`, and why Q8_K stays alignment 1. | Contributors |
 | [ADR 0004: Confine mmap to mapfile, and make open a safe function](architecture/decisions/0004-mapfile-and-safe-open.md) | Why the `mmap` call lives in its own crate, why the workspace forbids `unsafe`, and why `GgufFile::open` is no longer `unsafe`. | Contributors |
-| [ADR 0005: Load weights into owned memory, with the mapping as an option](architecture/decisions/0005-owned-weight-storage.md) | Why loading weights will read the file into an owned buffer by default (decided, not built), why `map_if_safe` is not used, and measured read times. | Contributors |
+| [ADR 0005: Load weights into owned memory, with the mapping as an option](architecture/decisions/0005-owned-weight-storage.md) | Why loading weights reads the file into an owned buffer by default, why `map_if_safe` is not used, and measured read times. | Contributors |
 
 ## Models
 
