@@ -56,6 +56,23 @@ reasons:
 - In softmax, llama.cpp adds the exponentials in `f64` and multiplies by the
   reciprocal of the sum. Scribe adds them in `f32` and divides.
 
+## 16-bit floats
+
+`f16_to_f32` and `bf16_to_f32` are exact for every finite value. `f32_to_f16`
+rounds to nearest, with ties to even, and gives infinity from 65520 up.
+
+| Conversion | NaN result |
+|---|---|
+| `f16_to_f32`, `f32_to_f16` | Quiet, with the sign and the top payload bits kept, as the F16C and NEON instructions do |
+| `bf16_to_f32` | The same bits, so a signalling NaN stays signalling |
+
+numpy quiets a signalling f16 only on some machines, so the comparison with it
+quiets every NaN first.
+
+`dequantize_row` returns the same bits as gguf-py, with one exception: where
+the scale or minimum makes a value NaN, the sign and payload of that NaN
+depend on the target.
+
 ## Infinity and NaN
 
 | Operation | Input | Result |

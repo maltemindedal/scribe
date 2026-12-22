@@ -17,6 +17,7 @@ These docs cover only what is built.
 |---|---|---|
 | [llama.cpp reference dumps](../tools/llama.cpp/README.md) | Building llama.cpp at the pinned commit, dumping activations and logits, and comparing them by NMSE and KL divergence. | Contributors |
 | [Generated test model](../tools/tiny-model/README.md) | Writing the small F32 model that checks the forward pass, and regenerating its llama.cpp reference. | Contributors |
+| [Dequantiser fixtures](../crates/kernels/tests/golden/README.md) | Regenerating the gguf-py results that check the scalar dequantisers, and where the samples come from. | Contributors |
 | [Running the model tests](guides/running-the-model-tests.md) | Downloading the pinned test models with `cargo xtask models fetch` and running the ignored tests against them. | Contributors |
 
 ## Reference
@@ -26,7 +27,7 @@ These docs cover only what is built.
 | [CLI](reference/cli.md) | Options, commands, output and exit codes of the `scribe` binary. | Users |
 | [Configuration](reference/configuration.md) | Environment variables, the pinned toolchain and workspace settings. | Contributors |
 | [GGUF parser](reference/gguf-parser.md) | The `gguf` crate's API, validation rules and error kinds. | Contributors and library users |
-| [Numerics](numerics.md) | The precision of each scalar operation, the accuracy of `expf`, and what the operations do with infinity and NaN. | Contributors |
+| [Numerics](numerics.md) | The precision of each scalar operation, the accuracy of `expf`, and what the operations and the 16-bit float conversions do with infinity and NaN. | Contributors |
 
 ## Explanation
 

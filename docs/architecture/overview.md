@@ -19,7 +19,7 @@ The project goal, milestones and build order live in the
 | `gguf` | GGUF file parsing, mmap, tensor views | Header parser, read-only private mapping (through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
 | `mapfile` | Read-only private file mapping; the only `mmap` call | `Mapped::open`, the advise and lock calls. One `unsafe` block. |
 | `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Stub |
-| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs ([numerics](../numerics.md)), with a Q8_0 embedding row lookup. Quantised and SIMD kernels and the thread pool are not built. |
+| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs ([numerics](../numerics.md)), with a Q8_0 embedding row lookup. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` does not use these yet. Quantised and SIMD dot products and the thread pool are not built. |
 | `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights and full-recompute `f32` forward pass for F32 `llama` files. It does not run Qwen models, quantised weights or `rope_freqs.weight`, and has no KV cache. |
 | `sampler` | Logit processing and token sampling | The sampling chain with a seeded draw, and stop strings with holdback. Not connected to `model`. |
 | `engine` | Slots, prefix cache, scheduler | Stub |
@@ -148,7 +148,9 @@ require both to fail.
 
 `card_matches_committed_goldens` compares `card::to_json` with the four files
 in `crates/gguf/tests/golden/`. `tools/gguf_dump.py` regenerates one golden
-from a model file. `fuzz/` at the repository root is a cargo-fuzz target for
+from a model file. The scalar dequantisers are compared with
+[gguf-py's results](../../crates/kernels/tests/golden/README.md) in the
+ordinary test run. `fuzz/` at the repository root is a cargo-fuzz target for
 `Gguf::parse`. The workspace `exclude` list contains `fuzz` and `research`.
 CI does not build either one.
 
