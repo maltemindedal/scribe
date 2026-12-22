@@ -63,11 +63,13 @@ models() {
 # Compile a private copy because xtask embeds models.toml. Only the download
 # transport is fake. Never change the checkout's manifest, model files or PATH.
 model_fixture() (
-  set -e
+  set -eE
   trap 'echo "  FAIL model fixture at $BASH_COMMAND" >&2' ERR
-  local tmp cache first second target pins
+  local tmp cache first second target pins entry kept owner waiter rc=0
   tmp="$(mktemp -d "$ART/fixture.XXXXXX")"
   tmp="$(cd "$tmp" && pwd -P)"
+  # When a check fails, let the background fetches below finish on their own.
+  trap "touch $(printf '%q' "$tmp")/curl.release-{abc,kept}.bin" EXIT
   cache="$tmp/shared cache"
   first="$tmp/first"
   second="$tmp/second"
@@ -85,6 +87,18 @@ size = 3
 license = "MIT"
 role = "test"
 set = "ci"
+
+[[model]]
+name = "kept"
+repo = "fixture/test"
+file = "kept.bin"
+dest = "kept.bin"
+revision = "0000000000000000000000000000000000000000"
+sha256 = "cb8379ac2098aa165029e3938a51da0bcecfc008fd6795f401178647f96c5b34"
+size = 3
+license = "MIT"
+role = "stays valid in the cache while fetches of abc.bin fail"
+set = "ci"
 EOF
   run fixture-build env CARGO_MANIFEST_DIR="$tmp" rustc --edition 2024 "$tmp/src/main.rs" -o "$tmp/xtask"
   model_pins "$tmp/models.toml" ci > "$pins"
@@ -92,13 +106,27 @@ EOF
   printf 'abd' > "$tmp/bad"
   cat > "$tmp/curl" <<'EOF'
 #!/bin/sh
-echo call >> "$0.calls"
-printf abc
+for url; do :; done
+echo "${url##*/}" >> "$0.calls"
+case "${FAKE_CURL:-} $url" in
+  endless*) while :; do echo aaaaaaa; done ;;
+  stall*) printf a; exec /bin/sleep 300 ;;
+  hold*) # Send one byte, then wait for the test, for at most two minutes.
+    trap '' PIPE
+    case "$url" in *kept.bin) set d ef ;; *) set a bc ;; esac
+    printf "$1"
+    n=0
+    until [ -e "$0.release-${url##*/}" ] || [ "$n" = 2400 ]; do n=$((n+1)); /bin/sleep 0.05; done
+    printf "$2"
+    : > "$0.done" ;;
+  *kept.bin) printf def ;;
+  *) printf abc ;;
+esac
 EOF
   chmod +x "$tmp/curl"
   # Restrict the child PATH so it cannot fall back to the system curl.
   fetch() {
-    run "fixture-$1" env PATH="$tmp" SCRIBE_MODELS="$2" "$tmp/xtask" models fetch --set ci --cache-dir "$cache"
+    run "fixture-$1" env PATH="$tmp" SCRIBE_MODELS="$2" "$tmp/${XTASK:-xtask}" models fetch --set ci --cache-dir "$cache"
   }
   fetch first "$first"
   check_fetch fixture-first "$first" "$pins" cold
@@ -118,7 +146,6 @@ EOF
   # link would instead modify the cache used by the other directory.
   unlink "$first/abc.bin"
   cp "$tmp/bad" "$first/abc.bin"
-  local rc=0
   fetch corrupt "$first" || rc=$?
   [ "$rc" = 1 ]
   grep -Fq "checksum mismatch for $first/abc.bin" "$ART/fixture-corrupt.stderr"
@@ -128,6 +155,136 @@ EOF
   fetch repair "$first"
   check_fetch fixture-repair "$first" "$pins" warm
   [ "$(readlink "$first/abc.bin")" = "$target" ]
-  [ "$(cat "$tmp/curl.calls")" = call ]
+  [ "$(cat "$tmp/curl.calls")" = $'abc.bin\nkept.bin' ]
+
+  # A link to a cache that is gone fails. Removing that one link repairs it.
+  unlink "$first/abc.bin"
+  ln -s "$tmp/old cache/abc.bin" "$first/abc.bin"
+  rc=0
+  fetch stale-link "$first" || rc=$?
+  [ "$rc" = 1 ]
+  grep -Fq "delete it and re-run" "$ART/fixture-stale-link.stderr"
+  unlink "$first/abc.bin"
+  fetch relink "$first"
+  check_fetch fixture-relink "$first" "$pins" warm
+  [ "$(readlink "$second/abc.bin")" = "$target" ]
   echo "  PASS isolated model fetch, warm reuse, checksum rejection and repair"
+
+  # From here on abc.bin is missing from the cache and kept.bin is valid.
+  # Each failure must leave only kept.bin, and the next fetch must succeed.
+  entry="$(dirname "$target")"
+  kept="$(ls -li "$entry/kept.bin")"
+  kept_only() { [ "$(ls -A "$entry")" = kept.bin ]; [ "$(ls -li "$entry/kept.bin")" = "$kept" ]; }
+  recover() {
+    fetch "$1" "$first"
+    check_fetch "fixture-$1" "$first" "$pins" mixed
+    grep -Fxq 'fetched  abc.bin' "$ART/fixture-$1.stdout"
+    cmp "$tmp/good" "$target"
+    unlink "$target"
+    kept_only
+  }
+  wait_for() {
+    local n=0
+    until "$@"; do
+      n=$((n+1))
+      if [ "$n" = 1200 ]; then echo "  FAIL waited 60 s for: $*" >&2; return 1; fi
+      sleep 0.05
+    done
+  }
+  # A fetch whose download sends one byte and waits for curl.release-<file>.
+  start_owner() {
+    rm -f "$tmp"/curl.release-* "$tmp/curl.done"
+    : > "$tmp/curl.calls"
+    env PATH="$tmp" FAKE_CURL=hold SCRIBE_MODELS="$first" "$tmp/xtask" models fetch --set ci --cache-dir "$cache" \
+      > "$ART/fixture-$1.stdout" 2> "$ART/fixture-$1.stderr" &
+    owner=$!
+    wait_for test -s "$entry/.abc.bin.part"
+  }
+  start_waiter() {
+    : > "$ART/fixture-$1.stderr"
+    fetch "$1" "$second" &
+    waiter=$!
+    wait_for grep -Fq "waiting for another fetch to release $entry" "$ART/fixture-$1.stderr"
+    [ ! -e "$target" ]
+  }
+  # Short limits only where reaching them is the expected result, so that a
+  # slow machine cannot fail a fetch that has to succeed.
+  sed -e 's/stall: Duration::from_secs(120)/stall: Duration::from_millis(200)/' \
+    -e 's/backoff: Duration::from_secs(1)/backoff: Duration::from_millis(1)/' \
+    -e 's/^\(const LOCK_WAIT: Duration = \).*/\1Duration::from_millis(200);/' \
+    crates/xtask/src/fetch.rs > "$tmp/src/fetch.rs"
+  # Each edit must match, or the cases below would run for minutes.
+  grep -Fq 'stall: Duration::from_millis(200)' "$tmp/src/fetch.rs"
+  grep -Fq 'backoff: Duration::from_millis(1)' "$tmp/src/fetch.rs"
+  grep -Fxq 'const LOCK_WAIT: Duration = Duration::from_millis(200);' "$tmp/src/fetch.rs"
+  run fixture-build env CARGO_MANIFEST_DIR="$tmp" rustc --edition 2024 "$tmp/src/main.rs" -o "$tmp/xtask-short"
+  unlink "$target"
+  kept_only
+
+  : > "$tmp/curl.calls"
+  rc=0
+  FAKE_CURL=endless fetch oversized "$first" || rc=$?
+  [ "$rc" = 1 ]
+  grep -Fq 'the response is larger than the pinned 3 bytes' "$ART/fixture-oversized.stderr"
+  [ "$(cat "$tmp/curl.calls")" = abc.bin ]
+  kept_only
+  recover oversized-next
+
+  rc=0
+  XTASK=xtask-short FAKE_CURL=stall fetch stalled "$first" || rc=$?
+  [ "$rc" = 1 ]
+  grep -Fq 'curl sent no data for 200ms after 4 attempts' "$ART/fixture-stalled.stderr"
+  kept_only
+  recover stalled-next
+
+  # A killed fetch cannot clean up. The waiter gets its lock and starts over,
+  # and the surviving curl cannot change what the waiter publishes.
+  start_owner killed
+  start_waiter takeover
+  kill -9 "$owner"
+  { wait "$owner" || true; } 2> /dev/null
+  wait "$waiter"
+  check_fetch fixture-takeover "$second" "$pins" mixed
+  grep -Fxq 'fetched  abc.bin' "$ART/fixture-takeover.stdout"
+  touch "$tmp/curl.release-abc.bin"
+  wait_for test -e "$tmp/curl.done"
+  cmp "$tmp/good" "$target"
+  unlink "$target"
+  kept_only
+
+  # A slow owner keeps its lock. One waiter gives up, the other reuses the file.
+  start_owner slow
+  rc=0
+  XTASK=xtask-short fetch impatient "$second" || rc=$?
+  [ "$rc" = 1 ]
+  grep -Fq "another fetch kept $entry locked while this one waited 200ms" "$ART/fixture-impatient.stderr"
+  grep -Fq 'then run the command again' "$ART/fixture-impatient.stderr"
+  start_waiter patient
+  touch "$tmp/curl.release-abc.bin"
+  wait "$owner"
+  wait "$waiter"
+  check_fetch fixture-slow "$first" "$pins" mixed
+  grep -Fxq 'fetched  abc.bin' "$ART/fixture-slow.stdout"
+  check_fetch fixture-patient "$second" "$pins" warm
+  cmp "$tmp/good" "$target"
+  [ "$(cat "$tmp/curl.calls")" = abc.bin ]
+
+  # An owner with two missing files keeps the lock almost without a gap. The
+  # waiter must take the first file while the second is still on its way.
+  # Either process may download the second one, so both wait for the test.
+  unlink "$target"
+  unlink "$entry/kept.bin"
+  start_owner busy
+  FAKE_CURL=hold start_waiter early
+  touch "$tmp/curl.release-abc.bin"
+  wait_for grep -Fxq 'ok       abc.bin (already present)' "$ART/fixture-early.stdout"
+  wait_for test -s "$entry/.kept.bin.part"
+  [ ! -e "$entry/kept.bin" ]
+  touch "$tmp/curl.release-kept.bin"
+  wait "$owner"
+  wait "$waiter"
+  check_fetch fixture-busy "$first" "$pins" mixed
+  check_fetch fixture-early "$second" "$pins" mixed
+  [ "$(cat "$tmp/curl.calls")" = $'abc.bin\nkept.bin' ]
+  echo "  PASS oversized, stalled, killed and concurrent fetches publish nothing partial and recover"
 )

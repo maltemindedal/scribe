@@ -80,7 +80,14 @@ doctor() {
   # Ask Cargo, because its configuration files can also move the directory.
   run metadata cargo metadata --no-deps --format-version 1 || { cat "$ART/metadata.stderr"; return 1; }
   echo "target dir: $(sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p' "$ART/metadata.stdout")"
-  command -v curl >/dev/null && echo "  PASS curl present ($(curl --version | head -1 | cut -d' ' -f2), needs >= 7.71 for models fetch)" || echo "  WARN curl missing: models fetch will fail"
+  local curlv needs="(models fetch needs 8.4.0 or later)"
+  curlv="$(curl --version 2>/dev/null | sed -n '1s/^curl \([0-9.]*\).*/\1/p')"
+  if [ -z "$curlv" ]; then
+    echo "  FAIL curl is missing or does not run $needs"; return 1
+  elif [ "$(printf '%s\n' 8.4.0 "$curlv" | sort -V | head -1)" != 8.4.0 ]; then
+    echo "  FAIL curl $curlv is too old $needs"; return 1
+  fi
+  echo "  PASS curl $curlv $needs"
   local dir="${SCRIBE_MODELS:-$ROOT/models}" file count=0
   for file in "$dir"/*; do
     if [ -f "$file" ]; then count=$((count+1)); fi
