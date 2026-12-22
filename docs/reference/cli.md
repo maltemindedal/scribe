@@ -46,7 +46,7 @@ checking the numerics, for example with the
 
 | Argument | Meaning |
 |---|---|
-| `<MODEL>` | A GGUF file. Only the `llama` architecture with F32 weights and an `output.weight` tensor loads. |
+| `<MODEL>` | A GGUF file. Only the `llama` architecture with F32 weights loads. Without `output.weight`, the output uses the token embedding. |
 | `--ids <IDS>` | Token ids separated by commas or whitespace, such as `1,2,3`. |
 | `--dump-dir <DIR>` | Output directory, created if needed. Files with the same names are overwritten. |
 
@@ -68,8 +68,10 @@ Errors go to stderr as `error: <message>` with exit code 1. The model and the
 ids are checked before anything is written. The command rejects:
 
 - a file that is not valid GGUF, or another architecture;
-- a missing or out-of-range metadata value, and any `llama.*` key it does not
-  read, such as `llama.rope.scaling.type`;
+- a missing or out-of-range metadata value, any `llama.*` key it does not
+  read, such as `llama.rope.scaling.type`, and any `prism.hadamard.*` or
+  `general.tensor_extra.*` key;
+- one file of a model that is split into several (`split.count` above 1);
 - a missing tensor, a wrong shape, a type other than F32, and any tensor the
   forward pass would ignore, such as `rope_freqs.weight`;
 - no ids, more ids than `llama.context_length`, and an id outside the

@@ -19,7 +19,7 @@ The project goal, milestones and build order live in the
 | `mapfile` | Read-only private file mapping; the only `mmap` call | `Mapped::open`, the advise and lock calls. One `unsafe` block. |
 | `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Stub |
 | `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs ([numerics](../numerics.md)), with a Q8_0 embedding row lookup. Quantised and SIMD kernels and the thread pool are not built. |
-| `model` | Model config, weights, forward pass, KV cache | Config, weights and full-recompute `f32` forward pass for F32 `llama` files with an untied output. No Qwen3, quantised weights or KV cache. |
+| `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights and full-recompute `f32` forward pass for F32 `llama` files. It does not run Qwen models, quantised weights or `rope_freqs.weight`, and has no KV cache. |
 | `sampler` | Logit processing and token sampling | Stub |
 | `engine` | Slots, prefix cache, scheduler | Stub |
 | `server` | HTTP server and OpenAI-compatible API | Stub |
@@ -96,16 +96,29 @@ list is in the [GGUF parser reference](../reference/gguf-parser.md#validation-ru
 
 ## The forward pass
 
-`model::Model::load` takes the bytes of a GGUF file, reads the config, and
-resolves every tensor by name once. It decodes the F32 weights into owned
-vectors, so a `Model` does not borrow the file. A tensor or a `llama.*` key
-that the pass would ignore is an error, because ignoring it would give wrong
-numbers without a crash.
+`model::ModelConfig::from_gguf` reads the hyperparameters under the file's
+architecture prefix, with the defaults of the pinned llama.cpp. The
+architecture, not the file, sets the RoPE pairing, QK-norm and the Q/K/V
+biases. `check_tensors` then compares every tensor's name, shape and type with
+the config. It reads only the header.
+
+GGUF has no key for tied embeddings. For all three architectures a file
+without `output.weight` is a tied model, as in llama.cpp. So a file that lost
+the tensor also reads as tied, unless its metadata says it is one part of a
+split model. To detect the loss, check the file against a config with
+`tied_output` set to false.
+
+`model::Model::load` takes the bytes of a GGUF file and runs both steps. It
+rejects a valid model that the pass cannot run yet, and only then decodes the
+F32 weights into owned vectors, so a `Model` does not borrow the file. A tied
+model keeps one copy of the embedding. An unknown tensor is an error. So is an
+unknown key under the architecture prefix, and any other key known to change
+the result in llama.cpp. Ignoring one would give wrong numbers without a crash.
 
 `Model::forward` recomputes the whole sequence on one thread and returns the
 logits of every position. It hands each intermediate result to a callback
-under llama.cpp's name for it. The RoPE pairing comes from the architecture.
-Query head `h` reads KV head `h / (n_head / n_head_kv)`.
+under llama.cpp's name for it. Query head `h` reads KV head
+`h / (n_head / n_head_kv)`.
 
 ## Verification
 

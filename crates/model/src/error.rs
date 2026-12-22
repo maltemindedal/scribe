@@ -4,13 +4,19 @@ use std::fmt;
 
 use gguf::GgmlType;
 
+use crate::Architecture;
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug)]
 pub enum Error {
     /// The file is not a valid GGUF file.
     Gguf(gguf::Error),
+    /// The file names an architecture Scribe does not know.
     UnsupportedArchitecture(String),
+    /// The config and the tensors are valid, but the forward pass does not
+    /// implement this architecture.
+    CannotRun(Architecture),
     MissingKey(String),
     /// A metadata value has the wrong type, is out of range, or asks for
     /// something Scribe does not implement.
@@ -18,7 +24,7 @@ pub enum Error {
         key: String,
         reason: &'static str,
     },
-    /// A key under the architecture's prefix that Scribe does not read.
+    /// A key that changes what the model computes and that Scribe does not read.
     UnsupportedKey(String),
     MissingTensor(String),
     /// Dimensions are in ggml order.
@@ -30,6 +36,8 @@ pub enum Error {
     TensorType {
         name: String,
         actual: GgmlType,
+        /// What the type has to be.
+        expected: &'static str,
     },
     /// A tensor the forward pass would ignore.
     UnexpectedTensor(String),
@@ -52,6 +60,9 @@ impl fmt::Display for Error {
             Error::UnsupportedArchitecture(name) => {
                 write!(f, "architecture `{name}` is not supported")
             }
+            Error::CannotRun(arch) => {
+                write!(f, "running `{}` models is not supported yet", arch.name())
+            }
             Error::MissingKey(key) => write!(f, "metadata key `{key}` is missing"),
             Error::BadValue { key, reason } => write!(f, "metadata key `{key}` {reason}"),
             Error::UnsupportedKey(key) => write!(f, "metadata key `{key}` is not supported"),
@@ -64,9 +75,11 @@ impl fmt::Display for Error {
                 f,
                 "tensor `{name}` has shape {actual:?}, the config needs {expected:?}"
             ),
-            Error::TensorType { name, actual } => {
-                write!(f, "tensor `{name}` is {actual:?}, only F32 is supported")
-            }
+            Error::TensorType {
+                name,
+                actual,
+                expected,
+            } => write!(f, "tensor `{name}` is {actual:?}, it must be {expected}"),
             Error::UnexpectedTensor(name) => write!(f, "tensor `{name}` is not supported"),
             Error::NoTokens => write!(f, "there are no token ids"),
             Error::TooManyTokens { count, n_ctx } => {

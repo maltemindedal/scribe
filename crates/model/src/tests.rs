@@ -8,7 +8,7 @@ use bench::dump::Tensor;
 use kernels::scalar::RopePairing;
 
 use crate::forward::{KvHead, kv_head};
-use crate::{Error, Model, ModelConfig};
+use crate::{Architecture, Error, Model, ModelConfig};
 
 #[path = "../../../tools/tiny-model/reference.rs"]
 mod reference;
@@ -81,12 +81,39 @@ fn the_wrong_kv_head_mapping_fails() {
     }
 }
 
+/// A tied model runs like an untied one whose output is a copy of the
+/// embedding. The untied pass is checked against llama.cpp above.
+#[test]
+fn a_tied_model_reuses_the_embedding() {
+    let tiny = TinyModel::new();
+    let mut tied = tiny.clone();
+    let output = tied.weights.pop().unwrap();
+    assert_eq!(output.name, "output.weight");
+    let mut copied = tiny.clone();
+    assert_eq!(copied.weights[0].name, "token_embd.weight");
+    copied.weights.last_mut().unwrap().data = copied.weights[0].data.clone();
+
+    let logits = |m: &TinyModel| {
+        let logits = load(m).unwrap().forward(&ids(17), &mut |_| ()).unwrap();
+        logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    };
+    assert_eq!(logits(&tied), logits(&copied));
+    assert_ne!(logits(&tied), logits(&tiny));
+
+    let model = load(&tied).unwrap();
+    assert!(model.config.tied_output);
+    assert!(model.output.is_none(), "the embedding is held twice");
+}
+
 #[test]
 fn every_tensor_is_required() {
     let tiny = TinyModel::new();
     for i in 0..tiny.weights.len() {
         let mut m = tiny.clone();
         let removed = m.weights.remove(i).name;
+        if removed == "output.weight" {
+            continue; // Without it the model is tied.
+        }
         match load(&m) {
             Err(Error::MissingTensor(name)) => assert_eq!(name, removed),
             other => panic!("{removed}: {other:?}"),
@@ -139,11 +166,7 @@ fn only_f32_tensors_load() {
 
 #[test]
 fn a_tensor_the_pass_would_ignore_is_an_error() {
-    for name in [
-        "rope_freqs.weight",
-        "blk.0.attn_q.bias",
-        "blk.3.attn_norm.weight",
-    ] {
+    for name in ["blk.0.attn_q.bias", "blk.3.attn_norm.weight"] {
         let mut m = TinyModel::new();
         let mut extra = m.weights[1].clone();
         extra.name = name.into();
@@ -204,7 +227,9 @@ fn without(key: &str) -> Result<ModelConfig, Error> {
 #[test]
 fn the_config_is_what_the_file_says() {
     let want = ModelConfig {
+        arch: Architecture::Llama,
         n_layer: 3,
+        n_vocab: 100,
         n_embd: 64,
         n_ff: 160,
         n_head: 8,
@@ -214,6 +239,10 @@ fn the_config_is_what_the_file_says() {
         rms_eps: 1.0 / 1024.0,
         rope_freq_base: 500.0,
         rope_pairing: RopePairing::Normal,
+        has_qk_norm: false,
+        has_qkv_bias: false,
+        has_rope_freqs: false,
+        tied_output: false,
     };
     let got = config(|_| ()).unwrap();
     assert_eq!((got.q_dim(), got.kv_dim()), (96, 48));
@@ -239,6 +268,7 @@ fn absent_keys_have_llama_cpp_defaults_or_are_errors() {
         "llama.feed_forward_length",
         "llama.attention.head_count",
         "llama.attention.layer_norm_rms_epsilon",
+        "llama.vocab_size",
     ] {
         let got = without(key);
         assert!(
@@ -270,9 +300,9 @@ fn values_the_pass_cannot_honour_are_errors() {
             "{key}: {got:?}"
         );
     }
-    let got = set("general.architecture", Meta::Str("qwen3"));
+    let got = set("general.architecture", Meta::Str("gemma3"));
     assert!(
-        matches!(&got, Err(Error::UnsupportedArchitecture(a)) if a == "qwen3"),
+        matches!(&got, Err(Error::UnsupportedArchitecture(a)) if a == "gemma3"),
         "{got:?}"
     );
     let got = set("llama.rope.scaling.type", Meta::Str("linear"));
