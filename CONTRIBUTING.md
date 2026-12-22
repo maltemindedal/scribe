@@ -75,9 +75,14 @@ stays off shared CI under [ADR 0002](docs/architecture/decisions/0002-correctnes
 
 - Test current stable with `RUSTUP_TOOLCHAIN=stable RUSTFLAGS="-D warnings" "$verify" test`.
 - With the workflow's dated nightly, run `cargo miri test --locked -p kernels --lib`
-  for block casts. For bounded fuzzing, use the workflow's cargo-fuzz command
-  and a fresh corpus containing only `fuzz/corpus/parse/minimal`. Seed 94001
-  runs for up to 100,000 inputs or 120 seconds.
+  for block casts. For bounded fuzzing, use the commands of the workflow's fuzz
+  step. It copies the synthetic files `minimal` and `types` from
+  `fuzz/corpus/parse/` into a fresh corpus and fuzzes for 120 seconds. It prints
+  its seed, which is the run number times 100 plus the attempt. The same seed
+  does not repeat a run exactly. To repeat a failure, write the bytes that the
+  log lists under `std::fmt::Debug` to a file, for example with
+  `python3 -c 'open("input", "wb").write(bytes([...]))'`,
+  and run `cargo fuzz run parse input`.
 - In a fresh checkout with CMake, C++17 and
   [gguf 0.19.0](tools/requirements-gguf.txt) installed, repeat the sequence
   below. `oracle` checks the Qwen card independently, then runs the pinned
