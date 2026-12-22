@@ -82,10 +82,11 @@ total. `--set all` adds the large reference models; see
 [MODELS.md](../../MODELS.md). Re-running is a no-op for files that are present
 and valid. An existing file that fails the size check or the SHA-256 check
 is left in place. The message includes the expected value and the actual
-value. Delete that file and re-run. Downloads use `curl` 7.71 or later, which
+value. Delete that file and re-run. Downloads use `curl` 8.4.0 or later, which
 must be on `PATH`. When stderr is a terminal, curl shows a progress bar.
-Curl retries a failed download three times. If the download still fails, or
-the new bytes fail verification, `models/` has no partial file.
+A failed download is retried up to three times. If it still fails, or
+the new bytes fail verification, `models/` has no partial file. See
+[limits and recovery](../../MODELS.md#limits-and-recovery).
 
 ## 2. Run the ignored tests
 

@@ -3,7 +3,7 @@
 //! comments, whole-line or trailing), so the xtask needs no dependencies.
 //! Strings have no escapes.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MANIFEST: &str = include_str!("../models.toml");
 
@@ -81,7 +81,31 @@ pub fn parse(text: &str) -> Result<Vec<Model>, String> {
             return Err(format!("line {line_no}: duplicate key `{}`", key.trim()));
         }
     }
-    tables.into_iter().map(|(l, t)| build(l, t)).collect()
+    let models = tables
+        .into_iter()
+        .map(|(l, t)| build(l, t))
+        .collect::<Result<Vec<_>, _>>()?;
+    reject_duplicates(&models)?;
+    Ok(models)
+}
+
+/// Two entries must not share a name, or a file under `models/`. macOS file
+/// systems usually ignore case, so names that differ only in case are equal.
+fn reject_duplicates(models: &[Model]) -> Result<(), String> {
+    let mut names = BTreeSet::new();
+    let mut dests = BTreeSet::new();
+    for model in models {
+        if !names.insert(model.name.to_lowercase()) {
+            return Err(format!("{}: `name` is already used", model.name));
+        }
+        if !dests.insert(model.dest.to_lowercase()) {
+            return Err(format!(
+                "{}: `dest` is already used by another model",
+                model.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Drops a `# comment` from `line`. Strings have no escapes, so a `#` is
@@ -135,6 +159,20 @@ fn build(line: usize, mut t: BTreeMap<String, Value>) -> Result<Model, String> {
     };
     if let Some(extra) = t.keys().next() {
         return Err(format!("{name}: unknown key `{extra}`"));
+    }
+    for (key, value) in [
+        ("name", &name),
+        ("repo", &repo),
+        ("file", &file),
+        ("dest", &dest),
+    ] {
+        if value.trim().is_empty() {
+            return Err(format!("[[model]] at line {line}: `{key}` is empty"));
+        }
+    }
+    // The size is also the download limit, and curl reads 0 as no limit.
+    if size == 0 {
+        return Err(format!("{name}: `size` must be positive"));
     }
     if !is_lower_hex(&sha256, 64) {
         return Err(format!("{name}: `sha256` must be 64 lowercase hex digits"));
@@ -232,5 +270,58 @@ mod tests {
     #[test]
     fn rejects_a_path_traversing_dest() {
         assert!(one(("dest = \"stories260K.gguf\"", "dest = \"../x\"")).is_err());
+    }
+
+    /// The first two models of the committed manifest, with one edit applied
+    /// to the second.
+    fn two(replace: (&str, &str)) -> Result<Vec<Model>, String> {
+        let mut entries = MANIFEST.split("[[model]]").skip(1);
+        let first = entries.next().unwrap();
+        let (head, tail) = entries.next().unwrap().split_once(replace.0).unwrap();
+        parse(&format!(
+            "[[model]]{first}[[model]]{head}{}{tail}",
+            replace.1
+        ))
+    }
+
+    #[test]
+    fn rejects_a_repeated_name() {
+        assert_eq!(two(("", "")).unwrap().len(), 2);
+        let err = two(("name = \"stories15M-q8_0\"", "name = \"stories260K\"")).unwrap_err();
+        assert!(err.contains("`name` is already used"), "{err}");
+    }
+
+    #[test]
+    fn rejects_a_repeated_dest_even_in_another_case() {
+        // macOS file systems usually ignore case, so the two would be one file.
+        for dest in ["stories260K.gguf", "STORIES260k.gguf"] {
+            let err = two((
+                "dest = \"stories15M-q8_0.gguf\"",
+                &format!("dest = \"{dest}\""),
+            ))
+            .unwrap_err();
+            assert!(err.contains("`dest` is already used"), "{err}");
+        }
+    }
+
+    #[test]
+    fn rejects_empty_names() {
+        for (key, line) in [
+            ("name", "name = \"stories260K\""),
+            ("repo", "repo = \"ggml-org/tiny-llamas\""),
+            ("file", "file = \"stories260K.gguf\""),
+            ("dest", "dest = \"stories260K.gguf\""),
+        ] {
+            for empty in ["", " "] {
+                let err = one((line, &format!("{key} = \"{empty}\""))).unwrap_err();
+                assert!(err.contains(&format!("`{key}` is empty")), "{err}");
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_a_zero_size() {
+        let err = one(("size = 1185376", "size = 0")).unwrap_err();
+        assert!(err.contains("`size` must be positive"), "{err}");
     }
 }

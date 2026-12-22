@@ -13,7 +13,7 @@ mod manifest;
 mod pr_check;
 mod sha256;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use manifest::Set;
@@ -197,7 +197,8 @@ fn run_fetch(options: FetchOptions) -> Result<(), String> {
     let mut failures = 0;
     for model in manifest::select(&models, options.set) {
         println!("checking {} ({} bytes)", model.dest, model.size);
-        match fetch::ensure(&dir, model, &fetch::curl, cache.as_deref()) {
+        let curl = |url: &str, part: &Path| fetch::curl(url, part, model.size);
+        match fetch::ensure(&dir, model, &curl, cache.as_deref()) {
             Ok(fetch::Outcome::Present) => println!("ok       {} (already present)", model.dest),
             Ok(fetch::Outcome::Downloaded) => println!("fetched  {}", model.dest),
             Err(e) => {

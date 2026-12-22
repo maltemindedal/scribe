@@ -25,6 +25,8 @@ cargo build --locked --workspace
 depends on `memmap2`. The first build downloads `memmap2` and `libc`.
 The tests of `scribe info` and of the [tokenizer goldens](docs/tokenizer.md)
 also need `python3`, without packages.
+`verify.sh all` and `verify.sh pr` need `curl` 8.4.0 or later, even when they
+download nothing.
 [Getting started](docs/getting-started.md) walks through each step with the
 expected output.
 
