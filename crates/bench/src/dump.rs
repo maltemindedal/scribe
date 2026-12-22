@@ -9,7 +9,8 @@
 //!
 //! The reader refuses evidence that cannot be compared: a name that is empty
 //! or used twice, a zero or overflowing shape, a file of another size than its
-//! shape, and a value that is NaN or infinite.
+//! shape, and a value that is NaN or infinite. Only [`Dump::read_any`] returns
+//! such a value.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -179,7 +180,22 @@ impl Dump {
         self.entries.iter().find(|e| e.name == name)
     }
 
+    /// Reads a tensor and refuses a value that is NaN or infinite.
     pub fn read(&self, name: &str) -> Result<Tensor, DumpError> {
+        let tensor = self.read_any(name)?;
+        if let Some(index) = tensor.data.iter().position(|v| !v.is_finite()) {
+            return Err(DumpError::NonFinite {
+                name: name.to_string(),
+                index,
+                value: tensor.data[index],
+            });
+        }
+        Ok(tensor)
+    }
+
+    /// Reads a tensor that may hold NaN or infinity, for a caller that counts
+    /// them as wrong results.
+    pub fn read_any(&self, name: &str) -> Result<Tensor, DumpError> {
         let entry = self
             .entry(name)
             .ok_or_else(|| DumpError::Missing(name.to_string()))?;
@@ -207,13 +223,6 @@ impl Dump {
             .iter()
             .map(|c| f32::from_le_bytes(*c))
             .collect();
-        if let Some(index) = data.iter().position(|v| !v.is_finite()) {
-            return Err(DumpError::NonFinite {
-                name: name.to_string(),
-                index,
-                value: data[index],
-            });
-        }
         Ok(Tensor { ne: entry.ne, data })
     }
 }

@@ -1,12 +1,15 @@
-//! Compare a test dump against a reference dump.
+//! Report how a test dump differs from a reference dump. This is for finding a
+//! difference, and never an acceptance decision: it checks neither where the
+//! dumps came from nor the bounds of a profile. `accept` does.
 //!
 //! Usage: compare <REF_DIR> <TEST_DIR> [--perturb REL] [--max-kld X] [--max-max-kld X]
 //!                [--min-same-top PCT]
 //!
-//! Prints NMSE and its band for every tensor in both dumps, then mean KLD and
-//! same-top-token % for `logits`. `--perturb REL` compares the reference with
-//! a perturbed copy of itself (TEST_DIR is ignored and may be `-`), which is
-//! how the self-test shows the check can fail. Exits 1 when an `index.tsv`
+//! Says that it is a report. Then it prints NMSE and its band for every tensor
+//! in both dumps, and mean KLD and same-top-token % for `logits`.
+//! `--perturb REL` compares the reference with a perturbed copy of itself
+//! (TEST_DIR is ignored and may be `-`), which is how the self-test shows the
+//! check can fail. Exits 1 when an `index.tsv`
 //! breaks a rule of the format (see [`bench::dump`]), a tensor is in the `bad`
 //! band, a tensor cannot be read or holds a value that is not finite, a
 //! reference tensor or the logits are missing from the test dump, the
@@ -100,6 +103,9 @@ fn run(args: &Args) -> Result<bool, String> {
         Ok((r, t))
     };
 
+    println!(
+        "report only: no acceptance profile was applied, so exit code 0 accepts nothing (see `accept`)"
+    );
     let mut ok = true;
     if reference.entries.is_empty() {
         println!("reference dump {} is empty", args.reference);

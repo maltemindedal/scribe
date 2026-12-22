@@ -64,6 +64,11 @@ tensor, under llama.cpp's names
 `result_norm`, `result_output` and `logits`. `Qcur` and `Kcur` are the values
 after RoPE.
 
+Three more files record the run, for [`accept`](../../tools/llama.cpp/README.md#accepting):
+`tokens.txt` with the ids, `BUILD_INFO` with the compiler, target, instruction
+set, threads, architecture, numerical mode and the SHA-256 of `<MODEL>`, and
+`SHA256SUMS` for all the other files.
+
 Errors go to stderr as `error: <message>` with exit code 1. The model and the
 ids are checked before anything is written. The command rejects:
 

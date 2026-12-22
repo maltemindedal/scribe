@@ -4,7 +4,8 @@ Rung 5 of the verification ladder (#21) compares Scribe against llama.cpp on
 the same GGUF file. This directory builds llama.cpp at a pinned commit, CPU
 only. It writes full activation and logit dumps for fixed token ids, and it
 records llama.cpp's own KL-divergence numbers. The `bench` crate reads the
-dumps and compares them.
+dumps. `compare` reports how two of them differ, and `accept` decides whether
+the difference is acceptable.
 
 ## One command
 
@@ -26,7 +27,7 @@ models/reference/llama.cpp/<model>/<len>/
   tokens.txt      the token ids that were run
   BUILD_INFO      llama.cpp tag, commit, cmake flags, compiler, host, model SHA-256, threads,
                   llama.cpp args (-nr) and llama.cpp's system_info line (the CPU features it used)
-  SHA256SUMS
+  SHA256SUMS      of every file above
 models/reference/llama.cpp/<model>/kld/
   base.kld, base.log, self.log, BUILD_INFO   llama-perplexity --kl-divergence-base / --kl-divergence on text.txt
 ```
@@ -66,6 +67,11 @@ model's tokenizer gives for [`text.txt`](text.txt), from
 that Scribe runs exactly the same ids.
 
 ## Comparing
+
+`compare` is a report for finding a difference. It says so in its first line,
+and its exit code 0 accepts nothing: it does not check what the dumps were made
+from, and its bands are too wide for a decision. Use [`accept`](#accepting)
+for that.
 
 ```sh
 cargo run --release -p bench --bin compare -- REF_DIR TEST_DIR [--max-kld X] [--max-max-kld X] [--min-same-top PCT]
@@ -107,6 +113,79 @@ The self KLD is float noise around 0, not exactly 0 (max per token about
 For scale, llama.cpp's README reports BF16 vs FP16 at mean KLD 2.5e-5, and
 Q8_0 vs f16 at about 1.4e-3 with 97.7% same top token.
 
+## Accepting
+
+`accept` applies a published profile, by name and version:
+
+```sh
+cargo run --release -p bench --bin accept -- tiny-llama-f32 1 tools/tiny-model/reference TEST_DIR
+```
+
+It exits 0 and ends with `ACCEPTED by ...` only when all the evidence is there
+and every value is within its bound. The profile is not optional, and an unknown
+name or version is an error. REF_DIR and TEST_DIR hold one dump per case, in a
+directory named by its number of positions. `scribe dump-logits` writes a test
+dump with the evidence it needs.
+
+| Profile | Compares | Where it runs |
+|---|---|---|
+| `tiny-llama-f32` 1 | The scalar `f32` forward pass on the [generated model](../tiny-model/README.md#reference-results), at 1 and 17 positions, with llama.cpp | `cargo test -p cli --test accept`, in CI on both platforms |
+
+Before it scores anything, `accept` checks for every case that:
+
+- `SHA256SUMS` lists every file that is read, and each file matches it. The
+  reference must have the `SHA256SUMS` that the profile was calibrated with.
+- `BUILD_INFO` has exactly the values the profile gives for that side: the
+  llama.cpp commit and arguments, the model's SHA-256, and for Scribe also the
+  architecture and the numerical mode. A profile has to fix `-ctk`, `-ctv` and
+  `-fa` to one value each, so a dump made with their defaults is refused.
+- `BUILD_INFO` records the compiler, the target, the instruction set and the
+  threads. The report prints them. They are not bounded.
+- Both sides ran the same token ids, as many as the case has positions.
+- Every tensor of the profile is there with its type and shape, and the
+  reference has no other. The report names the other tensors of the test dump.
+  They are not scored.
+
+Then it scores each position of each tensor by `nmse` and `max_abs`, and the
+logits also by `max_kld` (the worst position), `mean_kld` and `min_same_top`. A
+NaN or infinity in a scored tensor of the test dump is past every bound. `accept` names the first
+bound that is broken, in the order the values are computed. This is the result
+of a 1% change to one value:
+
+```text
+first failure: case 17, tensor l_out-1 (layer 1), position 4: nmse is 9.628851464574673e-7, the bound is 1e-9
+```
+
+The profiles are in [`crates/bench/profiles/`](../../crates/bench/profiles), and
+[`profile.rs`](../../crates/bench/src/profile.rs) describes the format. The
+verdict depends only on the profile and the two directories, so keep those to
+repeat it. The report prints the SHA-256 of all three.
+
+### Adding a profile
+
+Add a profile in the same change as the first test that runs it. These are
+planned and do not exist yet: `f32` against Hugging Face (#20, #23), Q8_0 on the
+same GGUF file (#24), the KV cache (#25) and SIMD against scalar kernels
+(#29 to #31). Asking for one is an error.
+
+1. Decide the reference and its flags. For #24 that includes whether
+   llama.cpp keeps K and V as F16 or F32.
+2. Make the reference dumps. Write `profiles/<name>-<version>.txt` with the
+   SHA-256 of each case's `SHA256SUMS`, and 0 for the bounds. Add it to
+   `PUBLISHED` in `profile.rs`.
+3. Run `accept`. It is rejected and prints the worst value of each metric.
+   Choose the bounds from those and from a wrong result that they have to
+   catch. Record both in the profile, with the date, the target and the
+   compiler.
+4. Add the SHA-256 of the finished file to `published_profiles_do_not_change`.
+
+Never change a published profile. A new bound, reference or tensor list is a new
+version, in a change of its own, and the old one stays so that earlier results
+can be repeated. A value that differs between the two sides, such as another
+weight file, is allowed only by writing both values into the profile. Format 1
+covers llama.cpp references with logits. A profile that needs something else
+extends the format.
+
 ## Gotchas
 
 - **Weight repacking makes runs differ.** On a CPU with AMX and a
@@ -125,7 +204,8 @@ Q8_0 vs f16 at about 1.4e-3 with 97.7% same top token.
   as F16, and with flash attention it also casts K and V to F16 when the cache
   is F32. On the generated F32 model that alone gives an NMSE of up to 1.6e-6
   at 17 tokens. With `-ctk f32 -ctv f32 -fa off` the largest is 1.0e-12. The
-  Qwen3 and stories15M dumps keep the defaults.
+  Qwen3 and stories15M dumps keep the defaults, and `llama_args` in their
+  `BUILD_INFO` does not show that.
 - **Dumps are tied to the ISA.** The kernels' summation order follows the ISA.
   On the same box, a native (AVX-512, `-nr`) Qwen3 dump differs from the
   AVX2 one by mean KLD 1.5e-3. Compare dumps from the same `cmake_flags`,

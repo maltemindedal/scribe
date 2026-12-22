@@ -1,0 +1,40 @@
+# The scalar f32 forward pass on the generated F32 llama model
+# (tools/tiny-model), against the committed llama.cpp results.
+format = 1
+profile = tiny-llama-f32
+version = 1
+
+# llama.cpp b11576. The K and V flags keep both in f32, as Scribe does.
+reference.llama_cpp_commit = 358a420ec4ed59b6b0be08b1d1f71dd478b99a99
+reference.llama_args = -t 3 -nr -ctk f32 -ctv f32 -fa off
+reference.model_sha256 = c70a6234f0f55b366105346fa5287993a20ef948cfcb7bcc4b8eb8a4170d9c1c
+
+test.engine = scribe
+test.architecture = llama
+test.mode = scalar-f32
+test.model_sha256 = c70a6234f0f55b366105346fa5287993a20ef948cfcb7bcc4b8eb8a4170d9c1c
+
+case.1 = 8fc9377e575e9c008eb1a4a19e0ee41eec4fd58c0b6ff9a249b8fd24a52a1589
+case.17 = 39705b2fdfbcf0b8d73827a3f9df26c6c0a354765608cdd201c7a83d066f2d44
+
+tensor.l_out-0 = f32 64
+tensor.l_out-1 = f32 64
+tensor.l_out-2 = f32 64
+tensor.result_norm = f32 64
+tensor.logits = f32 100
+
+# Calibration, 2026-12-22: arm64 macOS, rustc 1.100.1, the same values in debug
+# and release builds. The worst over both cases was nmse 1.1e-12, max_abs
+# 5.8e-6, max_kld 6.5e-13 and mean_kld 2.4e-13, with every top token the same.
+# The bounds are 900 to 1500 times that, and 17 times for max_abs, which is not
+# a square. These must stay outside them:
+# - K and V rounded to F16 in llama.cpp: nmse up to 1.6e-6.
+# - Reference logits changed by a relative 1e-4: nmse 1.0e-8, max_abs 3.5e-4,
+#   max_kld 2.3e-8 and mean_kld 1.4e-8.
+# The top two reference logits are at least 0.037 apart, so a change within
+# max_abs cannot move the top token.
+bound.nmse = 1e-9
+bound.max_abs = 1e-4
+bound.max_kld = 1e-9
+bound.mean_kld = 3e-10
+bound.min_same_top = 100
