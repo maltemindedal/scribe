@@ -1,0 +1,283 @@
+//! The forward pass against llama.cpp, the two mistakes that do not crash,
+//! and one test per loading rule. Each rule test changes one thing in a
+//! model that loads.
+
+use std::collections::HashMap;
+
+use bench::dump::Tensor;
+use kernels::scalar::RopePairing;
+
+use crate::forward::{KvHead, kv_head};
+use crate::{Error, Model, ModelConfig};
+
+#[path = "../../../tools/tiny-model/reference.rs"]
+mod reference;
+#[path = "../../../tools/tiny-model/tiny_model.rs"]
+mod tiny_model;
+
+use reference::{ACCEPT, Miss, ROUNDING, ids_text, misses};
+use tiny_model::{Meta, TinyModel};
+
+fn load(tiny: &TinyModel) -> Result<Model, Error> {
+    Model::load(&tiny.to_gguf())
+}
+
+fn ids(n: usize) -> Vec<u32> {
+    let ids: Vec<u32> = ids_text(n)
+        .split_whitespace()
+        .map(|id| id.parse().unwrap())
+        .collect();
+    assert_eq!(ids.len(), n);
+    ids
+}
+
+fn run(model: &Model, n: usize, kv_head: KvHead, bound: f64) -> Vec<Miss> {
+    let mut seen = HashMap::new();
+    let logits = model
+        .forward_with(&ids(n), kv_head, &mut |a| {
+            let name = match a.layer {
+                Some(layer) => format!("{}-{layer}", a.name),
+                None => a.name.to_owned(),
+            };
+            let data = a.data.to_vec();
+            seen.insert(name, Tensor { ne: a.ne, data });
+        })
+        .unwrap();
+    let ne = [model.n_vocab(), n, 1, 1];
+    seen.insert("logits".into(), Tensor { ne, data: logits });
+    misses(n, bound, |name| seen.get(name).cloned())
+}
+
+#[test]
+fn every_layer_and_the_logits_match_llama_cpp() {
+    let model = load(&TinyModel::new()).unwrap();
+    for n in [1, 17] {
+        assert_eq!(run(&model, n, kv_head, ROUNDING), []);
+    }
+}
+
+#[test]
+fn the_wrong_rope_pairing_passes_at_position_0_and_fails_later() {
+    let mut model = load(&TinyModel::new()).unwrap();
+    assert_eq!(model.config.rope_pairing, RopePairing::Normal);
+    model.config.rope_pairing = RopePairing::Neox;
+
+    assert_eq!(run(&model, 1, kv_head, ROUNDING), []);
+    let wrong = run(&model, 17, kv_head, ACCEPT);
+    println!("NEOX pairing first fails at {:?}", wrong.first());
+    assert!(wrong.iter().all(|m| m.position > 0), "{wrong:?}");
+    let first = wrong.first().expect("the wrong pairing passed");
+    assert_eq!((first.tensor.as_str(), first.position), ("l_out-0", 1));
+}
+
+#[test]
+fn the_wrong_kv_head_mapping_fails() {
+    let model = load(&TinyModel::new()).unwrap();
+    for n in [1, 17] {
+        let wrong = run(&model, n, |h, c| h % c.n_head_kv, ACCEPT);
+        println!("h % n_kv first fails at {:?}", wrong.first());
+        let first = wrong.first().expect("the wrong mapping passed");
+        assert_eq!((first.tensor.as_str(), first.position), ("l_out-0", 0));
+    }
+}
+
+#[test]
+fn every_tensor_is_required() {
+    let tiny = TinyModel::new();
+    for i in 0..tiny.weights.len() {
+        let mut m = tiny.clone();
+        let removed = m.weights.remove(i).name;
+        match load(&m) {
+            Err(Error::MissingTensor(name)) => assert_eq!(name, removed),
+            other => panic!("{removed}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn every_tensor_shape_is_checked() {
+    let tiny = TinyModel::new();
+    for i in 0..tiny.weights.len() {
+        // The same bytes with the dimensions reversed, or one element more.
+        let mut m = tiny.clone();
+        let w = &mut m.weights[i];
+        let (changed, before) = (w.name.clone(), w.dims.clone());
+        if w.dims.len() == 2 {
+            w.dims.reverse();
+        } else {
+            w.dims[0] += 1;
+            w.data.push(1.0);
+        }
+        let after = w.dims.clone();
+        match load(&m) {
+            Err(Error::TensorShape {
+                name,
+                expected,
+                actual,
+            }) => assert_eq!((name, expected, actual), (changed, before, after)),
+            other => panic!("{changed}: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn only_f32_tensors_load() {
+    const NAME: &[u8] = b"output_norm.weight";
+    let mut bytes = TinyModel::new().to_gguf();
+    let at = bytes.windows(NAME.len()).position(|w| w == NAME).unwrap();
+    // The type follows the name, a u32 dimension count and one u64 dimension.
+    // I32 (26) has the size of F32, so the file stays valid.
+    let ty = at + NAME.len() + 4 + 8;
+    assert_eq!(bytes[ty..ty + 4], 0u32.to_le_bytes());
+    bytes[ty..ty + 4].copy_from_slice(&26u32.to_le_bytes());
+    let got = Model::load(&bytes);
+    assert!(
+        matches!(&got, Err(Error::TensorType { name, .. }) if name.as_bytes() == NAME),
+        "{got:?}"
+    );
+}
+
+#[test]
+fn a_tensor_the_pass_would_ignore_is_an_error() {
+    for name in [
+        "rope_freqs.weight",
+        "blk.0.attn_q.bias",
+        "blk.3.attn_norm.weight",
+    ] {
+        let mut m = TinyModel::new();
+        let mut extra = m.weights[1].clone();
+        extra.name = name.into();
+        m.weights.push(extra);
+        let got = load(&m);
+        assert!(
+            matches!(&got, Err(Error::UnexpectedTensor(n)) if n == name),
+            "{got:?}"
+        );
+    }
+}
+
+#[test]
+fn token_ids_are_checked() {
+    let model = load(&TinyModel::new()).unwrap();
+    let run = |ids: &[u32]| model.forward(ids, &mut |_| ());
+    assert_eq!(run(&[0, 99]).unwrap().len(), 200);
+    for id in [100, u32::MAX] {
+        let got = run(&[0, id]);
+        assert!(
+            matches!(got, Err(Error::TokenOutOfRange { position: 1, id: i, n_vocab: 100 }) if i == id),
+            "{got:?}"
+        );
+    }
+    assert!(matches!(run(&[]), Err(Error::NoTokens)));
+    assert_eq!(run(&[1; 128]).unwrap().len(), 12_800);
+    assert!(matches!(
+        run(&[1; 129]),
+        Err(Error::TooManyTokens {
+            count: 129,
+            n_ctx: 128
+        })
+    ));
+}
+
+/// The config of the tiny model after `change`.
+fn config(change: impl FnOnce(&mut Vec<(&'static str, Meta)>)) -> Result<ModelConfig, Error> {
+    let mut m = TinyModel::new();
+    change(&mut m.meta);
+    ModelConfig::from_gguf(&gguf::Gguf::parse(&m.to_gguf()).unwrap())
+}
+
+fn set(key: &'static str, value: Meta) -> Result<ModelConfig, Error> {
+    config(|meta| {
+        meta.retain(|(k, _)| *k != key);
+        meta.push((key, value));
+    })
+}
+
+fn without(key: &str) -> Result<ModelConfig, Error> {
+    config(|meta| {
+        let before = meta.len();
+        meta.retain(|(k, _)| *k != key);
+        assert_eq!(meta.len(), before - 1, "{key}");
+    })
+}
+
+#[test]
+fn the_config_is_what_the_file_says() {
+    let want = ModelConfig {
+        n_layer: 3,
+        n_embd: 64,
+        n_ff: 160,
+        n_head: 8,
+        n_head_kv: 4,
+        head_dim: 12,
+        n_ctx: 128,
+        rms_eps: 1.0 / 1024.0,
+        rope_freq_base: 500.0,
+        rope_pairing: RopePairing::Normal,
+    };
+    let got = config(|_| ()).unwrap();
+    assert_eq!((got.q_dim(), got.kv_dim()), (96, 48));
+    assert_eq!(got, want);
+}
+
+#[test]
+fn absent_keys_have_llama_cpp_defaults_or_are_errors() {
+    assert_eq!(
+        without("llama.attention.head_count_kv").unwrap().n_head_kv,
+        8
+    );
+    let c = without("llama.rope.freq_base").unwrap();
+    assert_eq!(c.rope_freq_base, 10_000.0);
+    let c = config(|m| m.retain(|(k, _)| !k.ends_with("_length") || !k.contains("attention")));
+    assert_eq!(c.unwrap().head_dim, 8);
+
+    for key in [
+        "general.architecture",
+        "llama.block_count",
+        "llama.context_length",
+        "llama.embedding_length",
+        "llama.feed_forward_length",
+        "llama.attention.head_count",
+        "llama.attention.layer_norm_rms_epsilon",
+    ] {
+        let got = without(key);
+        assert!(
+            matches!(&got, Err(Error::MissingKey(k)) if k == key),
+            "{got:?}"
+        );
+    }
+}
+
+#[test]
+fn values_the_pass_cannot_honour_are_errors() {
+    for (key, value) in [
+        ("general.architecture", Meta::U32(1)),
+        ("llama.block_count", Meta::U32(0)),
+        ("llama.block_count", Meta::F32(3.0)),
+        ("llama.attention.head_count_kv", Meta::U32(3)),
+        ("llama.attention.key_length", Meta::U32(11)),
+        ("llama.attention.value_length", Meta::U32(8)),
+        ("llama.rope.dimension_count", Meta::U32(8)),
+        ("llama.rope.freq_base", Meta::F32(0.0)),
+        (
+            "llama.attention.layer_norm_rms_epsilon",
+            Meta::F32(f32::NAN),
+        ),
+    ] {
+        let got = set(key, value);
+        assert!(
+            matches!(&got, Err(Error::BadValue { key: k, .. }) if k == key),
+            "{key}: {got:?}"
+        );
+    }
+    let got = set("general.architecture", Meta::Str("qwen3"));
+    assert!(
+        matches!(&got, Err(Error::UnsupportedArchitecture(a)) if a == "qwen3"),
+        "{got:?}"
+    );
+    let got = set("llama.rope.scaling.type", Meta::Str("linear"));
+    assert!(
+        matches!(&got, Err(Error::UnsupportedKey(k)) if k == "llama.rope.scaling.type"),
+        "{got:?}"
+    );
+}

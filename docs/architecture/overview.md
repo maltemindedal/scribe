@@ -2,9 +2,10 @@
 
 Scribe is a Cargo workspace of eleven crates. Each crate owns one layer of an
 LLM inference engine. Today the GGUF parser, the read-only file mapping, and
-the align-1 block structs are implemented. `xtask` fetches pinned models, and
-`bench` compares reference dumps. The `scribe` binary prints help and version.
-The tokenizer, model, sampler, engine, and server crates are stubs whose
+the align-1 block structs are implemented. `model` runs a scalar `f32` forward
+pass for F32 `llama` files. `xtask` fetches pinned models, and
+`bench` compares reference dumps. The `scribe` binary has one command,
+`dump-logits`. The tokenizer, sampler, engine, and server crates are stubs whose
 boundaries are fixed in their manifests and crate docs.
 
 The project goal, milestones and build order live in the
@@ -17,25 +18,28 @@ The project goal, milestones and build order live in the
 | `gguf` | GGUF file parsing, mmap, tensor views | Header parser, read-only private mapping (through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
 | `mapfile` | Read-only private file mapping; the only `mmap` call | `Mapped::open`, the advise and lock calls. One `unsafe` block. |
 | `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Stub |
-| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`. Scalar and SIMD kernels are not built. |
-| `model` | Model config, weights, forward pass, KV cache | Stub |
+| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs. Quantised and SIMD kernels and the thread pool are not built. |
+| `model` | Model config, weights, forward pass, KV cache | Config, weights and full-recompute `f32` forward pass for F32 `llama` files with an untied output. No Qwen3, quantised weights or KV cache. |
 | `sampler` | Logit processing and token sampling | Stub |
 | `engine` | Slots, prefix cache, scheduler | Stub |
 | `server` | HTTP server and OpenAI-compatible API | Stub |
 | `bench` | Benchmarks, and comparison against reference dumps: the dump reader, NMSE bands and logit KL divergence (`compare` binary, see [`tools/llama.cpp`](../../tools/llama.cpp/README.md)) | Comparison tools; no benchmarks yet |
 | `xtask` | Developer tasks run as `cargo xtask` | `models fetch` ([MODELS.md](../../MODELS.md)), `docs-check` and `pr-check` implemented |
-| `cli` | The `scribe` binary | `--help` and `--version` only ([reference](../reference/cli.md)) |
+| `cli` | The `scribe` binary | `dump-logits`, `--help` and `--version` ([reference](../reference/cli.md)) |
 
 _As of 2026-10; source of truth: each crate's `Cargo.toml` `description` and
 `src/lib.rs` (or `src/main.rs`) doc comment._
 
 `gguf` depends on `kernels` and on `mapfile`. `mapfile` depends on `memmap2`
-(which depends on `libc`) and on no workspace crate. No other crate depends
-on another, and those two crates.io packages are the only third-party
+(which depends on `libc`) and on no workspace crate. `model` depends on
+`gguf` and `kernels`. Its tests also use `bench`. `cli` depends on `bench`,
+`gguf` and `model`; it takes the dump writer from `bench`, so `scribe` writes
+the format `compare` reads. No other crate depends on another, and the
+crates.io packages `memmap2` and `libc` are the only third-party
 dependencies. `gguf`'s tests also enable the `kernels` feature `testing`,
-which adds a `Block` whose id is not a ggml type. See
-[ADR 0003](decisions/0003-mmap-and-align-1-blocks.md) and
-[ADR 0004](decisions/0004-mapfile-and-safe-open.md).
+which adds a `Block` whose id is not a ggml type. See [ADR
+0003](decisions/0003-mmap-and-align-1-blocks.md) and [ADR
+0004](decisions/0004-mapfile-and-safe-open.md).
 
 ## Boundaries enforced in code
 
@@ -90,6 +94,19 @@ the GGUF spec prose, and the ggml type table is copied from `ggml.h`
 ([issue #7](https://github.com/maltemindedal/scribe/issues/7)). The full rule
 list is in the [GGUF parser reference](../reference/gguf-parser.md#validation-rules).
 
+## The forward pass
+
+`model::Model::load` takes the bytes of a GGUF file, reads the config, and
+resolves every tensor by name once. It decodes the F32 weights into owned
+vectors, so a `Model` does not borrow the file. A tensor or a `llama.*` key
+that the pass would ignore is an error, because ignoring it would give wrong
+numbers without a crash.
+
+`Model::forward` recomputes the whole sequence on one thread and returns the
+logits of every position. It hands each intermediate result to a callback
+under llama.cpp's name for it. The RoPE pairing comes from the architecture.
+Query head `h` reads KV head `h / (n_head / n_head_kv)`.
+
 ## Verification
 
 Correctness is checked by tests, and performance is never measured in CI
@@ -109,6 +126,11 @@ to it. Sentences about crate dependencies
 match `Cargo.toml` and `Cargo.lock`, and counts of ignored tests match the
 `#[ignore` attributes. The rules and the owner table are in
 [`crates/xtask/src/docs.rs`](../../crates/xtask/src/docs.rs).
+
+The forward pass is compared with committed llama.cpp results for a
+[generated model](../../tools/tiny-model/README.md) in the ordinary test run.
+The same tests run the wrong RoPE pairing and the wrong KV-head mapping, and
+require both to fail.
 
 `card_matches_committed_goldens` compares `card::to_json` with the four files
 in `crates/gguf/tests/golden/`. `tools/gguf_dump.py` regenerates one golden

@@ -2,10 +2,10 @@
 
 Scribe is a from-scratch LLM inference engine in Rust, built in milestones from
 the [roadmap issue #1](https://github.com/maltemindedal/scribe/issues/1). Today
-its eleven crates include the GGUF parser, mapped files, block layouts,
-CLI, comparison tools and xtask. A change has to keep every check green on both
-x86-64 Linux and arm64 macOS, keep `unsafe` where it is allowed, and leave the
-docs matching the code.
+its eleven crates include the GGUF parser, mapped files, block layouts, a
+scalar `f32` forward pass, CLI, comparison tools and xtask. A change has to
+keep every check green on both x86-64 Linux and arm64 macOS, keep `unsafe`
+where it is allowed, and leave the docs matching the code.
 
 Scribe targets Unix only (Linux, macOS, and other Unix). Windows isn't
 supported. `mapfile` doesn't build there, because `memmap2` 0.9.12 gates
@@ -57,6 +57,8 @@ cargo fetch --locked
   exception is `#[expect(lint, reason = "...")]` on the smallest item.
 - `gguf` depends on `kernels` and `mapfile`. `mapfile` depends on `memmap2`,
   and `memmap2` depends on `libc`. `mapfile` depends on no workspace crate.
+  `model` depends on `gguf` and `kernels`. Its tests also use `bench`.
+  `cli` depends on `bench`, `gguf` and `model`.
   No other third-party dependencies. `engine` has no HTTP and no JSON.
   `server` is the only crate allowed `serde_json`.
 - Never commit model files (`/models/`, `*.gguf` are gitignored).

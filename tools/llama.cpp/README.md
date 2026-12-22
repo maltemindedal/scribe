@@ -31,6 +31,11 @@ models/reference/llama.cpp/<model>/kld/
   base.kld, base.log, self.log, BUILD_INFO   llama-perplexity --kl-divergence-base / --kl-divergence on text.txt
 ```
 
+`tools/llama.cpp/run.sh scribe-tiny-f32` dumps the
+[generated test model](../tiny-model/README.md), which you write first. For
+this model `run.sh` adds `-ctk f32 -ctv f32 -fa off` and skips the
+`llama-perplexity` step, because the model has no tokenizer.
+
 `SCRIBE_MODELS` moves the whole tree, as it does for the model tests. Pass
 model stems to dump only some models, for example `tools/llama.cpp/run.sh stories15M-q8_0`.
 `THREADS` sets the thread count, which defaults to all cores. The dumps do
@@ -108,6 +113,11 @@ Q8_0 vs f16 at about 1.4e-3 with 97.7% same top token.
   with AVX-512 and AMX off. With that, repeated 8-thread runs are
   bit-identical, and `-nr` makes no difference to the AVX2 build. The
   `system_info` line in `BUILD_INFO` shows which CPU features were used.
+- **Attention rounds K and V to F16 by default.** llama.cpp stores the KV cache
+  as F16, and with flash attention it also casts K and V to F16 when the cache
+  is F32. On the generated F32 model that alone gives an NMSE of up to 1.6e-6
+  at 17 tokens. With `-ctk f32 -ctv f32 -fa off` the largest is 1.0e-12. The
+  Qwen3 and stories15M dumps keep the defaults.
 - **Dumps are tied to the ISA.** The kernels' summation order follows the ISA.
   On the same box, a native (AVX-512, `-nr`) Qwen3 dump differs from the
   AVX2 one by mean KLD 1.5e-3. Compare dumps from the same `cmake_flags`,

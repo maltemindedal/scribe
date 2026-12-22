@@ -1,10 +1,11 @@
-//! Block layouts for ggml tensors. Scalar and SIMD kernels, and the thread
-//! pool, are not built yet.
+//! Block layouts for ggml tensors, and scalar `f32` operations ([`scalar`]).
+//! Quantised and SIMD kernels, and the thread pool, are not built yet.
 //!
 //! This crate is allowed to use `unsafe`. `mapfile` is the other crate.
 //! [`cast_blocks`] is the only `unsafe` operation here.
 
 mod block;
+pub mod scalar;
 
 pub use block::{
     Block, BlockCastError, BlockQ2K, BlockQ3K, BlockQ4_0, BlockQ4_1, BlockQ4K, BlockQ5_0,

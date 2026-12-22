@@ -1,0 +1,5 @@
+l_out-0	f32	64,1,1,1	l_out-0.f32
+l_out-1	f32	64,1,1,1	l_out-1.f32
+l_out-2	f32	64,1,1,1	l_out-2.f32
+result_norm	f32	64,1,1,1	result_norm.f32
+logits	f32	100,1,1,1	logits.f32

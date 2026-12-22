@@ -9,7 +9,7 @@ after `cargo build`.
 Usage: scribe <COMMAND>
 ```
 
-No commands are implemented yet. Planned commands are tracked on the
+`dump-logits` is the only command. Planned commands are tracked on the
 [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 
 ## Options
@@ -22,7 +22,7 @@ No commands are implemented yet. Planned commands are tracked on the
 
 ## Errors
 
-Any other first argument is rejected:
+Any first argument that is not an option above or a command is rejected:
 
 ```text
 $ scribe foo
@@ -31,4 +31,46 @@ error: unknown command 'foo'
 
 The error and the help text go to stderr, and the exit code is 1.
 
-Only the first argument is read; anything after it is ignored.
+After `--help` or `--version`, further arguments are ignored.
+
+## `dump-logits`
+
+```text
+scribe dump-logits <MODEL> --ids <IDS> --dump-dir <DIR>
+```
+
+Runs token ids through a model from position 0 and writes the logits of every
+position and every activation to a directory that `compare` can read. It is for
+checking the numerics, for example with the
+[generated test model](../../tools/tiny-model/README.md).
+
+| Argument | Meaning |
+|---|---|
+| `<MODEL>` | A GGUF file. Only the `llama` architecture with F32 weights and an `output.weight` tensor loads. |
+| `--ids <IDS>` | Token ids separated by commas or whitespace, such as `1,2,3`. |
+| `--dump-dir <DIR>` | Output directory, created if needed. Files with the same names are overwritten. |
+
+All three are required, in any order. On success it prints one line and exits 0:
+
+```text
+wrote 41 activations and logits [100 x 17] to /tmp/scribe-17
+```
+
+The directory holds `index.tsv` and one raw little-endian `f32` file per
+tensor, under llama.cpp's names
+([format](../../tools/llama.cpp/README.md#one-command)): `attn_norm`, `Qcur`,
+`Kcur`, `Vcur`, `kqv_out`, `attn_out`, `ffn_inp`, `ffn_norm`, `ffn_gate`,
+`ffn_up`, `ffn_swiglu`, `ffn_out` and `l_out`, each with `-<layer>`, then
+`result_norm`, `result_output` and `logits`. `Qcur` and `Kcur` are the values
+after RoPE.
+
+Errors go to stderr as `error: <message>` with exit code 1. The model and the
+ids are checked before anything is written. The command rejects:
+
+- a file that is not valid GGUF, or another architecture;
+- a missing or out-of-range metadata value, and any `llama.*` key it does not
+  read, such as `llama.rope.scaling.type`;
+- a missing tensor, a wrong shape, a type other than F32, and any tensor the
+  forward pass would ignore, such as `rope_freqs.weight`;
+- no ids, more ids than `llama.context_length`, and an id outside the
+  vocabulary.

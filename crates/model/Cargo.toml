@@ -10,3 +10,15 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+gguf = { version = "0.1.0", path = "../gguf" }
+kernels = { version = "0.1.0", path = "../kernels" }
+
+[dev-dependencies]
+bench = { version = "0.1.0", path = "../bench" }
+
+# Writes the generated test model. The tests include the same source.
+[[example]]
+name = "tiny-model"
+path = "../../tools/tiny-model/main.rs"

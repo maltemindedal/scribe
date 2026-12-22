@@ -39,7 +39,7 @@ run() {
     case "$name" in
       fmt) head -80 "$ART/$name.stdout" ;;
       clippy|build|fixture-build|oracle-build|artifacts|evidence) tail -60 "$ART/$name.stderr" ;;
-      test|cli-card|model-test|model-test-mutation)
+      test|cli-card|cli-dump-logits|model-test|model-test-mutation)
         grep -E '^test .* FAILED$' "$ART/$name.stdout" || true
         tail -40 "$ART/$name.stderr" ;;
     esac
@@ -131,6 +131,8 @@ cli() {
 
   run cli-card cargo test --locked -p gguf --test conformance -- --exact gguf_card_cli || FAILED=1
   expect "gguf-card fixture passes" "$ART/cli-card.stdout" '^test gguf_card_cli \.\.\. ok$'
+  run cli-dump-logits cargo test --locked -p cli --test dump_logits || FAILED=1
+  expect "dump-logits matches llama.cpp" "$ART/cli-dump-logits.stdout" '^test dumps_for_1_and_17_positions_match_llama_cpp \.\.\. ok$'
 }
 
 source .agents/skills/verify-scribe/scripts/models.sh || exit 1
