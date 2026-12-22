@@ -67,7 +67,7 @@ cargo test --workspace
 ```
 
 Every `test result:` line reports `ok`. Most crates have no tests yet; the
-GGUF parser's tests do the work. Ten tests are reported as ignored. Cargo
+GGUF parser's tests do the work. Eleven tests are reported as ignored. Cargo
 may print them in a different order:
 
 ```text
@@ -80,6 +80,7 @@ test card_matches_committed_goldens ... ignored, needs the CI models under model
 test seeded_header_mutations_do_not_panic ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test stories260k_every_header_prefix_is_an_error ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test info_matches_the_ci_models ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
+test vocabularies_match_the_llama_cpp_goldens ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy ... ignored, needs models/reference/llama.cpp dumps (tools/llama.cpp/run.sh)
 ```
 

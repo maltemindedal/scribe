@@ -20,11 +20,11 @@ Preconditions:
 - `verify.sh doctor` passes. Run `cargo fetch --locked` once before offline `all`. Expect only the server skip in `all`.
 
 - **Build.** Run `verify.sh build`. The output shows `[build] exit=0`.
-- **Test.** Run `verify.sh test`. The output shows `PASS all <N> test result lines are ok` and a count such as `N passed, 10 ignored`.
+- **Test.** Run `verify.sh test`. The output shows `PASS all <N> test result lines are ok` and a count such as `N passed, 11 ignored`.
 - **Before a PR.** Run `verify.sh pr` with the four CI models in `models/` or an absolute `SCRIBE_MODELS` directory. Missing models fail after the lightweight checks. Run `verify.sh models` to fetch them, or use the shared cache described in `MODELS.md`. The PR mode always selects `ci`.
 - **Proof.** Check `fmt.exit`, `clippy.exit`, `test.summary`, `models-warm.stdout`, and the [model test evidence](model-test.md). A successful run ends with `RESULT: PASS (pr)`.
 
 ## Gotchas
 
 - `pr` and its two CI phases set `RUSTFLAGS=-D warnings` and the first phase runs `cargo fmt --all --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings`. It covers the host platform. CI still checks both architectures and the separate PR metadata workflow checks the merge method.
-- Exactly ten tests are ignored on purpose. Nine need the CI GGUF files under `models/` or `$SCRIBE_MODELS`. One needs llama.cpp reference dumps (see `features/llama-cpp-reference.md`).
+- Exactly eleven tests are ignored on purpose. Ten need the CI GGUF files under `models/` or `$SCRIBE_MODELS`. One needs llama.cpp reference dumps (see `features/llama-cpp-reference.md`).

@@ -10,7 +10,8 @@ check every layer against reference implementations, and serve an
 OpenAI-compatible API. Scribe is in early development. Today it has the Cargo
 workspace, CI, a GGUF parser that maps model files, align-1 block layouts, a
 scalar `f32` forward pass checked against llama.cpp on a small generated model,
-and a token sampler that no command uses yet.
+a token sampler and a tokenizer vocabulary loader. No command uses the last two
+yet.
 The rest of the engine is on the
 [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 
@@ -27,7 +28,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Every `test result:` line reports `ok`, with ten tests ignored because
+Every `test result:` line reports `ok`, with eleven tests ignored because
 they need a model file or reference dumps. Then run the binary:
 
 ```sh

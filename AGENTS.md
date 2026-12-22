@@ -65,7 +65,7 @@ cargo fetch --locked
 - `gguf` depends on `kernels` and `mapfile`. `mapfile` depends on `memmap2`,
   and `memmap2` depends on `libc`. `mapfile` depends on no workspace crate.
   `model` depends on `gguf` and `kernels`. Its tests also use `bench`.
-  `cli` depends on `bench`, `gguf` and `model`.
+  `cli` depends on `bench`, `gguf` and `model`. `tokenizer` depends on `gguf`.
   No other third-party dependencies. `engine` has no HTTP and no JSON.
   `server` is the only crate allowed `serde_json`.
   To allow a new dependency, add it to `ALLOWED` in

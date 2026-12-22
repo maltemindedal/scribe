@@ -59,6 +59,12 @@ const ALLOWED: &[Allowed] = &[
         dev: &["bench"],
         build: &[],
     },
+    Allowed {
+        krate: "tokenizer",
+        normal: &["gguf"],
+        dev: &[],
+        build: &[],
+    },
 ];
 
 /// The names in `ALLOWED` that come from crates.io. Every other name is a
