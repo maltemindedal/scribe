@@ -5,6 +5,7 @@
 //! [`cast_blocks`] is the only `unsafe` operation here.
 
 mod block;
+mod expf;
 pub mod scalar;
 
 pub use block::{

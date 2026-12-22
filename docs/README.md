@@ -26,6 +26,7 @@ These docs cover only what is built.
 | [CLI](reference/cli.md) | Options, commands, output and exit codes of the `scribe` binary. | Users |
 | [Configuration](reference/configuration.md) | Environment variables, the pinned toolchain and workspace settings. | Contributors |
 | [GGUF parser](reference/gguf-parser.md) | The `gguf` crate's API, validation rules and error kinds. | Contributors and library users |
+| [Numerics](numerics.md) | The precision of each scalar operation, the accuracy of `expf`, and what the operations do with infinity and NaN. | Contributors |
 
 ## Explanation
 
