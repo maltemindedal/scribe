@@ -6,12 +6,16 @@
 //! Prints NMSE and its band for every tensor in both dumps, then mean KLD and
 //! same-top-token % for `logits`. `--perturb REL` compares the reference with
 //! a perturbed copy of itself (TEST_DIR is ignored and may be `-`), which is
-//! how the self-test shows the check can fail. Exits 1 when a tensor is in the
-//! `bad` band (NaN included), a reference tensor or the logits are missing
-//! from the test dump, the reference is empty, a logit is not finite, or a
-//! `--max-kld` (mean), `--max-max-kld` (worst position) or `--min-same-top`
-//! bound is broken. Same-top can flip on near-tied logits, so keep its bound
-//! below 100 when comparing different implementations.
+//! how the self-test shows the check can fail. Exits 1 when an `index.tsv`
+//! breaks a rule of the format (see [`bench::dump`]), a tensor is in the `bad`
+//! band, a tensor cannot be read or holds a value that is not finite, a
+//! reference tensor or the logits are missing from the test dump, the
+//! reference is empty, or a `--max-kld` (mean), `--max-max-kld` (worst
+//! position) or `--min-same-top` bound is broken. A dump without logits can be
+//! compared as long as no such bound is given. Exits 2 on a usage error: the
+//! KLD bounds are finite and at least 0, PCT is from 0 to 100, and REL is
+//! finite. Same-top can flip on near-tied logits, so keep its bound below 100
+//! when comparing different implementations.
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;
@@ -21,6 +25,7 @@ use bench::dump::{Dump, Tensor};
 use bench::kld::{kld, perturb};
 
 const USAGE: &str = "usage: compare <REF_DIR> <TEST_DIR> [--perturb REL] [--max-kld X] [--max-max-kld X] [--min-same-top PCT]";
+const KLD: &str = "a finite number that is at least 0";
 
 struct Args {
     reference: String,
@@ -36,16 +41,23 @@ fn parse() -> Result<Args, String> {
     let mut pos = Vec::new();
     let (mut perturb, mut max_kld, mut max_max_kld, mut min_same_top) = (None, None, None, None);
     while let Some(a) = it.next() {
-        let mut num = |flag: &str| -> Result<f64, String> {
+        // No comparison with NaN is true, so a range also refuses NaN.
+        let mut num = |min: f64, max: f64, what: &str| -> Result<f64, String> {
             it.next()
                 .and_then(|v| v.parse().ok())
-                .ok_or(format!("{flag} needs a number"))
+                .filter(|v| (min..=max).contains(v))
+                .ok_or(format!("{a} needs {what}"))
         };
         match a.as_str() {
-            "--perturb" => perturb = Some(num("--perturb")? as f32),
-            "--max-kld" => max_kld = Some(num("--max-kld")?),
-            "--max-max-kld" => max_max_kld = Some(num("--max-max-kld")?),
-            "--min-same-top" => min_same_top = Some(num("--min-same-top")?),
+            "--perturb" => {
+                let max = f64::from(f32::MAX);
+                perturb = Some(num(-max, max, "a finite f32")? as f32);
+            }
+            "--max-kld" => max_kld = Some(num(0.0, f64::MAX, KLD)?),
+            "--max-max-kld" => max_max_kld = Some(num(0.0, f64::MAX, KLD)?),
+            "--min-same-top" => {
+                min_same_top = Some(num(0.0, 100.0, "a percentage from 0 to 100")?);
+            }
             "-h" | "--help" => return Err(USAGE.to_string()),
             _ if a.starts_with("--") => return Err(format!("unknown option {a}\n{USAGE}")),
             _ => pos.push(a),
@@ -62,22 +74,30 @@ fn parse() -> Result<Args, String> {
     })
 }
 
-fn run(args: &Args) -> Result<bool, Box<dyn std::error::Error>> {
-    let reference = Dump::open(&args.reference)?;
+fn run(args: &Args) -> Result<bool, String> {
+    let open = |side: &str, dir: &str| Dump::open(dir).map_err(|e| format!("{side} {e}"));
+    let reference = open("reference", &args.reference)?;
     let test = if args.perturb.is_some() {
         None
     } else {
-        Some(Dump::open(&args.test)?)
+        Some(open("test", &args.test)?)
     };
-    let load = |name: &str, r: &Tensor| -> Result<Option<Tensor>, Box<dyn std::error::Error>> {
-        match (&test, args.perturb) {
-            (_, Some(rel)) => Ok(Some(Tensor {
+    // The reference and test tensors `name`, or why they cannot be compared.
+    let load = |name: &str| -> Result<(Tensor, Tensor), String> {
+        let read = |side: &str, dump: &Dump| dump.read(name).map_err(|e| format!("{side} {e}"));
+        let r = read("reference", &reference)?;
+        let t = match (&test, args.perturb) {
+            (_, Some(rel)) => Tensor {
                 ne: r.ne,
                 data: perturb(&r.data, rel),
-            })),
-            (Some(t), None) if t.entry(name).is_some() => Ok(Some(t.read(name)?)),
-            _ => Ok(None),
+            },
+            (Some(t), None) if t.entry(name).is_some() => read("test", t)?,
+            _ => return Err("missing from the test dump".to_string()),
+        };
+        if t.ne != r.ne {
+            return Err(format!("shape {:?} != reference {:?}", t.ne, r.ne));
         }
+        Ok((r, t))
     };
 
     let mut ok = true;
@@ -87,20 +107,14 @@ fn run(args: &Args) -> Result<bool, Box<dyn std::error::Error>> {
     }
     println!("{:<20} {:>12} {:>12}  band", "tensor", "max_abs", "nmse");
     for entry in reference.entries.iter().filter(|e| e.name != "logits") {
-        let r = reference.read(&entry.name)?;
-        let Some(t) = load(&entry.name, &r)? else {
-            println!("{:<20} missing from the test dump", entry.name);
-            ok = false;
-            continue;
+        let (r, t) = match load(&entry.name) {
+            Ok(pair) => pair,
+            Err(e) => {
+                println!("{:<20} {e}", entry.name);
+                ok = false;
+                continue;
+            }
         };
-        if t.ne != r.ne {
-            println!(
-                "{:<20} shape {:?} != reference {:?}",
-                entry.name, t.ne, r.ne
-            );
-            ok = false;
-            continue;
-        }
         let s = compare(&r.data, &t.data);
         let band = Band::of(s.nmse);
         ok &= band != Band::Bad;
@@ -114,53 +128,42 @@ fn run(args: &Args) -> Result<bool, Box<dyn std::error::Error>> {
     }
 
     if reference.entry("logits").is_some() {
-        let r = reference.read("logits")?;
-        match load("logits", &r)? {
-            Some(t) if t.ne == r.ne => {
-                let k = match kld(&r.data, &t.data, r.ne[0]) {
-                    Ok(k) => k,
-                    Err(e) => {
-                        println!("logits: {e}");
-                        return Ok(false);
-                    }
-                };
-                println!(
-                    "logits: positions={} mean_kld={:.6e} max_kld={:.6e} same_top={:.2}%",
-                    k.positions, k.mean_kld, k.max_kld, k.same_top_pct
-                );
-                if let Some(max) = args.max_kld {
-                    let pass = k.mean_kld <= max;
-                    println!(
-                        "check mean_kld <= {max:e}: {}",
-                        if pass { "PASS" } else { "FAIL" }
-                    );
-                    ok &= pass;
-                }
-                if let Some(max) = args.max_max_kld {
-                    let pass = k.max_kld <= max;
-                    println!(
-                        "check max_kld <= {max:e}: {}",
-                        if pass { "PASS" } else { "FAIL" }
-                    );
-                    ok &= pass;
-                }
-                if let Some(min) = args.min_same_top {
-                    let pass = k.same_top_pct >= min;
-                    println!(
-                        "check same_top >= {min}%: {}",
-                        if pass { "PASS" } else { "FAIL" }
-                    );
-                    ok &= pass;
-                }
+        let stats = load("logits")
+            .and_then(|(r, t)| kld(&r.data, &t.data, r.ne[0]).map_err(|e| e.to_string()));
+        let k = match stats {
+            Ok(k) => k,
+            Err(e) => {
+                println!("logits: {e}");
+                return Ok(false);
             }
-            Some(t) => {
-                println!("logits: shape {:?} != reference {:?}", t.ne, r.ne);
-                ok = false;
-            }
-            None => {
-                println!("logits: missing from the test dump");
-                ok = false;
-            }
+        };
+        println!(
+            "logits: positions={} mean_kld={:.6e} max_kld={:.6e} same_top={:.2}%",
+            k.positions, k.mean_kld, k.max_kld, k.same_top_pct
+        );
+        if let Some(max) = args.max_kld {
+            let pass = k.mean_kld <= max;
+            println!(
+                "check mean_kld <= {max:e}: {}",
+                if pass { "PASS" } else { "FAIL" }
+            );
+            ok &= pass;
+        }
+        if let Some(max) = args.max_max_kld {
+            let pass = k.max_kld <= max;
+            println!(
+                "check max_kld <= {max:e}: {}",
+                if pass { "PASS" } else { "FAIL" }
+            );
+            ok &= pass;
+        }
+        if let Some(min) = args.min_same_top {
+            let pass = k.same_top_pct >= min;
+            println!(
+                "check same_top >= {min}%: {}",
+                if pass { "PASS" } else { "FAIL" }
+            );
+            ok &= pass;
         }
     } else if args.max_kld.is_some() || args.max_max_kld.is_some() || args.min_same_top.is_some() {
         println!("logits: missing from the reference dump, so the KLD bounds cannot be checked");

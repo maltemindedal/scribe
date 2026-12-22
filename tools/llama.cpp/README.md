@@ -76,9 +76,17 @@ cargo run --release -p bench --bin compare -- REF_DIR - --perturb 1e-3 --max-kld
 band for every tensor. For `logits` it prints mean and max KLD (`KL(P_ref ||
 P_test)` per position, as `llama-perplexity` defines it) and the same-top-token
 percentage. `--max-kld` bounds the mean and `--max-max-kld` the worst
-position. It exits 1 on a tensor in the bad band (NMSE >= 1e-2, or NaN), on a
+position. It exits 1 on a tensor in the bad band (NMSE >= 1e-2), on a
 reference tensor or logits missing from the test dump, on an empty reference,
-on a NaN or infinite logit in either dump, or on a broken bound. Same-top
+on a NaN or infinite value in a compared tensor, or on a broken bound. It also
+exits 1 when an `index.tsv` has an empty or repeated name, a shape with a zero
+dimension or a size that overflows, or `logits` that are not
+`n_vocab,n_tokens,1,1` with at least two tokens in the vocabulary, and when a
+file does not have the size of its shape. An index error names the line and,
+when the line has one, the tensor. An error in a tensor's file names the
+tensor. A KLD bound must be finite and at least 0, PCT must be from 0 to 100,
+and REL must be finite; anything else is a usage error and exits 2. A dump
+without `logits` can be compared as long as no bound is given. Same-top
 counts positions whose arg-max token agrees, and a near-tie between the top
 two logits can flip under tiny noise, so between different implementations
 bound it below 100%. `--perturb REL` compares the reference with a deterministically

@@ -13,41 +13,81 @@ pub struct KldStats {
     pub same_top_pct: f64,
 }
 
-/// A logit that is NaN or infinite. KLD over such a row is undefined, so the
-/// comparison refuses it rather than report a number.
+/// Input that [`kld`] refuses, because a KLD over it is undefined or would say
+/// nothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct NonFinite {
-    pub in_reference: bool,
-    pub index: usize,
-    pub value: f32,
+pub enum KldError {
+    ZeroVocab,
+    /// The two sides hold different numbers of logits.
+    Length {
+        reference: usize,
+        test: usize,
+    },
+    /// The last row is shorter than `n_vocab`.
+    PartialRow {
+        len: usize,
+        n_vocab: usize,
+    },
+    /// There are no positions to compare.
+    Empty,
+    /// A logit that is NaN or infinite.
+    NonFinite {
+        in_reference: bool,
+        index: usize,
+        value: f32,
+    },
 }
 
-impl std::fmt::Display for NonFinite {
+impl std::fmt::Display for KldError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let which = if self.in_reference {
-            "reference"
-        } else {
-            "test"
-        };
-        write!(f, "kld: {which} logit {} is {}", self.index, self.value)
+        match self {
+            KldError::ZeroVocab => write!(f, "kld: the vocabulary size is zero"),
+            KldError::Length { reference, test } => write!(
+                f,
+                "kld: the reference has {reference} logits and the test {test}"
+            ),
+            KldError::PartialRow { len, n_vocab } => {
+                write!(f, "kld: {len} logits are not whole rows of {n_vocab}")
+            }
+            KldError::Empty => write!(f, "kld: there are no positions to compare"),
+            KldError::NonFinite {
+                in_reference,
+                index,
+                value,
+            } => {
+                let which = if *in_reference { "reference" } else { "test" };
+                write!(f, "kld: {which} logit {index} is {value}")
+            }
+        }
     }
 }
 
-impl std::error::Error for NonFinite {}
+impl std::error::Error for KldError {}
 
-/// `reference` and `test` hold `positions` rows of `n_vocab` logits each.
-/// Every logit must be finite.
-pub fn kld(reference: &[f32], test: &[f32], n_vocab: usize) -> Result<KldStats, NonFinite> {
-    assert!(n_vocab > 0, "kld: n_vocab is zero");
-    assert_eq!(reference.len(), test.len(), "kld: lengths differ");
-    assert_eq!(
-        reference.len() % n_vocab,
-        0,
-        "kld: length is not a multiple of n_vocab"
-    );
+/// `reference` and `test` hold `positions` rows of `n_vocab` logits each, with
+/// at least one position. Every logit must be finite.
+pub fn kld(reference: &[f32], test: &[f32], n_vocab: usize) -> Result<KldStats, KldError> {
+    if n_vocab == 0 {
+        return Err(KldError::ZeroVocab);
+    }
+    if reference.len() != test.len() {
+        return Err(KldError::Length {
+            reference: reference.len(),
+            test: test.len(),
+        });
+    }
+    if !reference.len().is_multiple_of(n_vocab) {
+        return Err(KldError::PartialRow {
+            len: reference.len(),
+            n_vocab,
+        });
+    }
+    if reference.is_empty() {
+        return Err(KldError::Empty);
+    }
     for (in_reference, values) in [(true, reference), (false, test)] {
         if let Some(index) = values.iter().position(|v| !v.is_finite()) {
-            return Err(NonFinite {
+            return Err(KldError::NonFinite {
                 in_reference,
                 index,
                 value: values[index],
@@ -74,31 +114,21 @@ pub fn kld(reference: &[f32], test: &[f32], n_vocab: usize) -> Result<KldStats, 
     }
     Ok(KldStats {
         positions,
-        mean_kld: if positions == 0 {
-            0.0
-        } else {
-            sum / positions as f64
-        },
+        mean_kld: sum / positions as f64,
         max_kld: max,
-        same_top_pct: if positions == 0 {
-            100.0
-        } else {
-            100.0 * same as f64 / positions as f64
-        },
+        same_top_pct: 100.0 * same as f64 / positions as f64,
     })
 }
 
+/// Every term stays relative to the row's largest logit. Adding that logit back
+/// to the log of the sum would round the sum away in a row of large logits.
 fn log_softmax(row: &[f32]) -> Vec<f64> {
     let max = row
         .iter()
         .fold(f64::NEG_INFINITY, |m, &v| crate::nan_max(m, f64::from(v)));
-    let lse = max
-        + row
-            .iter()
-            .map(|&v| (f64::from(v) - max).exp())
-            .sum::<f64>()
-            .ln();
-    row.iter().map(|&v| f64::from(v) - lse).collect()
+    let shifted: Vec<f64> = row.iter().map(|&v| f64::from(v) - max).collect();
+    let log_sum = shifted.iter().map(|v| v.exp()).sum::<f64>().ln();
+    shifted.iter().map(|v| v - log_sum).collect()
 }
 
 /// The first index of the largest value by `f32::total_cmp`, so a NaN is

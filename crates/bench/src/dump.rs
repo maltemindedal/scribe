@@ -4,29 +4,33 @@
 //! Each index line is `name<TAB>ggml_type<TAB>ne0,ne1,ne2,ne3<TAB>file`,
 //! with dimensions in ggml order (`ne0` varies fastest). `ggml_type` records
 //! the type the tensor had inside llama.cpp; the file always holds `f32`.
-//! Logits are the tensor `logits` with `ne0 = n_vocab`, `ne1 = n_tokens`.
+//! Logits are the tensor `logits` with `ne0 = n_vocab`, `ne1 = n_tokens` and
+//! `ne2 = ne3 = 1`.
+//!
+//! The reader refuses evidence that cannot be compared: a name that is empty
+//! or used twice, a zero or overflowing shape, a file of another size than its
+//! shape, and a value that is NaN or infinite.
 
+use std::collections::HashMap;
 use std::fmt;
-use std::fs;
+use std::fs::{self, File};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-/// One line of `index.tsv`.
+/// The largest `index.tsv` that is read. The Qwen3-0.6B index, with 395
+/// lines, is under 20 KB.
+const MAX_INDEX_BYTES: u64 = 16 << 20;
+
+/// One line of `index.tsv`, as [`parse_index`] checked it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     pub name: String,
     pub ggml_type: String,
     pub ne: [usize; 4],
     pub file: String,
-}
-
-impl Entry {
-    pub fn len(&self) -> usize {
-        self.ne.iter().product()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
+    /// The size of `file` that `ne` needs. Set when `ne` is checked, so a
+    /// caller that changes `ne` does not change what is read.
+    bytes: u64,
 }
 
 /// A tensor read from a dump.
@@ -38,24 +42,94 @@ pub struct Tensor {
 
 #[derive(Debug)]
 pub enum DumpError {
-    Io(PathBuf, std::io::Error),
+    Io(PathBuf, io::Error),
+    /// An `index.tsv` line that breaks a rule. `name` is `None` when the line
+    /// has no usable name.
     Index {
         line: usize,
-        reason: String,
+        name: Option<String>,
+        reason: IndexError,
     },
+    /// `index.tsv` is over 16 MiB.
+    IndexTooLarge(PathBuf),
     Missing(String),
+    /// The file does not have the number of bytes its shape needs.
     Size {
         name: String,
-        expected: usize,
-        actual: usize,
+        expected: u64,
+        actual: u64,
     },
+    /// A value that is NaN or infinite.
+    NonFinite {
+        name: String,
+        index: usize,
+        value: f32,
+    },
+}
+
+/// The rule an `index.tsv` line breaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IndexError {
+    /// Not four tab-separated fields.
+    Fields,
+    EmptyName,
+    DuplicateName {
+        first_line: usize,
+    },
+    /// A dimension that is not a number, or does not fit in `usize`.
+    Dimension,
+    /// Not four dimensions.
+    DimensionCount,
+    ZeroDimension {
+        axis: usize,
+    },
+    /// The element count or the size in bytes overflows.
+    TooLarge,
+    /// `logits` that are not `[n_vocab, n_tokens, 1, 1]` with at least two
+    /// tokens in the vocabulary. Over one token every softmax is 1, so any two
+    /// dumps would agree.
+    LogitsAxes,
+    /// The file is not a plain name inside the dump directory.
+    File,
+}
+
+impl fmt::Display for IndexError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IndexError::Fields => write!(f, "expected 4 tab-separated fields"),
+            IndexError::EmptyName => write!(f, "the tensor name is empty"),
+            IndexError::DuplicateName { first_line } => {
+                write!(f, "the name is already used on line {first_line}")
+            }
+            IndexError::Dimension => write!(f, "a dimension is not a number that fits in usize"),
+            IndexError::DimensionCount => write!(f, "expected 4 dimensions"),
+            IndexError::ZeroDimension { axis } => write!(f, "dimension ne{axis} is zero"),
+            IndexError::TooLarge => write!(f, "the size of the shape in bytes overflows"),
+            IndexError::LogitsAxes => write!(
+                f,
+                "logits need the shape n_vocab,n_tokens,1,1 with n_vocab at least 2"
+            ),
+            IndexError::File => {
+                write!(f, "file must be a plain name inside the dump directory")
+            }
+        }
+    }
 }
 
 impl fmt::Display for DumpError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             DumpError::Io(p, e) => write!(f, "dump: {}: {e}", p.display()),
-            DumpError::Index { line, reason } => write!(f, "dump: index.tsv line {line}: {reason}"),
+            DumpError::Index { line, name, reason } => {
+                write!(f, "dump: index.tsv line {line}: ")?;
+                if let Some(name) = name {
+                    write!(f, "`{name}`: ")?;
+                }
+                write!(f, "{reason}")
+            }
+            DumpError::IndexTooLarge(p) => {
+                write!(f, "dump: {} is over {MAX_INDEX_BYTES} bytes", p.display())
+            }
             DumpError::Missing(name) => write!(f, "dump: no tensor named `{name}`"),
             DumpError::Size {
                 name,
@@ -66,6 +140,9 @@ impl fmt::Display for DumpError {
                     f,
                     "dump: `{name}` has {actual} bytes, its shape needs {expected}"
                 )
+            }
+            DumpError::NonFinite { name, index, value } => {
+                write!(f, "dump: `{name}` value {index} is {value}")
             }
         }
     }
@@ -84,7 +161,16 @@ impl Dump {
     pub fn open(dir: impl AsRef<Path>) -> Result<Dump, DumpError> {
         let dir = dir.as_ref().to_path_buf();
         let path = dir.join("index.tsv");
-        let text = fs::read_to_string(&path).map_err(|e| DumpError::Io(path, e))?;
+        // One byte over the limit is enough to tell that the file is too large.
+        let bytes = match read_at_most(&path, MAX_INDEX_BYTES + 1) {
+            Ok(bytes) if bytes.len() as u64 > MAX_INDEX_BYTES => {
+                return Err(DumpError::IndexTooLarge(path));
+            }
+            Ok(bytes) => bytes,
+            Err(e) => return Err(DumpError::Io(path, e)),
+        };
+        let text = String::from_utf8(bytes)
+            .map_err(|e| DumpError::Io(path, io::Error::new(io::ErrorKind::InvalidData, e)))?;
         let entries = parse_index(&text)?;
         Ok(Dump { dir, entries })
     }
@@ -98,55 +184,107 @@ impl Dump {
             .entry(name)
             .ok_or_else(|| DumpError::Missing(name.to_string()))?;
         let path = self.dir.join(&entry.file);
-        let bytes = fs::read(&path).map_err(|e| DumpError::Io(path, e))?;
-        let expected = entry.len() * 4;
-        if bytes.len() != expected {
-            return Err(DumpError::Size {
-                name: name.to_string(),
-                expected,
-                actual: bytes.len(),
-            });
+        let size_error = |actual| DumpError::Size {
+            name: name.to_string(),
+            expected: entry.bytes,
+            actual,
+        };
+        let on_disk = match fs::metadata(&path) {
+            Ok(m) => m.len(),
+            Err(e) => return Err(DumpError::Io(path, e)),
+        };
+        if on_disk != entry.bytes {
+            return Err(size_error(on_disk));
         }
-        let data = bytes
+        let bytes = read_at_most(&path, entry.bytes).map_err(|e| DumpError::Io(path, e))?;
+        // The file can have shrunk since `metadata`.
+        if bytes.len() as u64 != entry.bytes {
+            return Err(size_error(bytes.len() as u64));
+        }
+        let data: Vec<f32> = bytes
             .as_chunks::<4>()
             .0
             .iter()
             .map(|c| f32::from_le_bytes(*c))
             .collect();
+        if let Some(index) = data.iter().position(|v| !v.is_finite()) {
+            return Err(DumpError::NonFinite {
+                name: name.to_string(),
+                index,
+                value: data[index],
+            });
+        }
         Ok(Tensor { ne: entry.ne, data })
     }
 }
 
+fn read_at_most(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    File::open(path)?.take(limit).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
 pub fn parse_index(text: &str) -> Result<Vec<Entry>, DumpError> {
     let mut entries = Vec::new();
-    for (i, line) in text.lines().enumerate() {
-        if line.is_empty() {
+    let mut lines_by_name = HashMap::new();
+    for (i, text) in text.lines().enumerate() {
+        if text.is_empty() {
             continue;
         }
-        let bad = |reason: &str| DumpError::Index {
-            line: i + 1,
-            reason: reason.to_string(),
-        };
-        let fields: Vec<&str> = line.split('\t').collect();
+        let line = i + 1;
+        let fields: Vec<&str> = text.split('\t').collect();
         let [name, ggml_type, dims, file] = fields[..] else {
-            return Err(bad("expected 4 tab-separated fields"));
+            return Err(DumpError::Index {
+                line,
+                name: None,
+                reason: IndexError::Fields,
+            });
         };
-        let dims: Vec<usize> = dims
-            .split(',')
-            .map(|d| d.parse().map_err(|_| bad("dimension is not a number")))
-            .collect::<Result<_, _>>()?;
-        let ne: [usize; 4] = dims.try_into().map_err(|_| bad("expected 4 dimensions"))?;
+        let bad = |reason| DumpError::Index {
+            line,
+            name: (!name.is_empty()).then(|| name.to_string()),
+            reason,
+        };
+        if name.is_empty() {
+            return Err(bad(IndexError::EmptyName));
+        }
+        if let Some(first_line) = lines_by_name.insert(name, line) {
+            return Err(bad(IndexError::DuplicateName { first_line }));
+        }
+        let (ne, bytes) = parse_shape(name, dims).map_err(bad)?;
         if file.contains('/') || file.contains("..") {
-            return Err(bad("file must be a plain name inside the dump directory"));
+            return Err(bad(IndexError::File));
         }
         entries.push(Entry {
             name: name.to_string(),
             ggml_type: ggml_type.to_string(),
             ne,
             file: file.to_string(),
+            bytes,
         });
     }
     Ok(entries)
+}
+
+/// The dimensions of the tensor `name` and the size in bytes of its `f32`s.
+fn parse_shape(name: &str, dims: &str) -> Result<([usize; 4], u64), IndexError> {
+    let dims: Vec<usize> = dims
+        .split(',')
+        .map(|d| d.parse().map_err(|_| IndexError::Dimension))
+        .collect::<Result<_, _>>()?;
+    let ne: [usize; 4] = dims.try_into().map_err(|_| IndexError::DimensionCount)?;
+    if let Some(axis) = ne.iter().position(|&d| d == 0) {
+        return Err(IndexError::ZeroDimension { axis });
+    }
+    // In `usize`, so that a tensor that fits the address space is the largest.
+    let bytes = ne
+        .iter()
+        .try_fold(size_of::<f32>(), |n, &d| n.checked_mul(d))
+        .ok_or(IndexError::TooLarge)?;
+    if name == "logits" && (ne[0] < 2 || ne[2] != 1 || ne[3] != 1) {
+        return Err(IndexError::LogitsAxes);
+    }
+    Ok((ne, bytes as u64))
 }
 
 /// Writes `tensors` as a dump in `dir`, in the format [`Dump::open`] reads.
