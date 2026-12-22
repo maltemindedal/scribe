@@ -15,8 +15,9 @@ use gguf::{Gguf, GgufFile};
 use kernels::BlockQ8_0;
 
 // Nothing may truncate or write the file while the mapping is alive.
-// Truncation delivers SIGBUS on the next fault and kills the process. A write
-// is undefined behaviour for the slices this returns.
+// The result of truncation depends on the platform. SIGBUS on a later access,
+// which kills the process, is one possible result. A write is undefined
+// behaviour for the slices this returns.
 let file = GgufFile::open("models/Qwen3-0.6B-Q8_0.gguf")?;
 let model = Gguf::parse(file.bytes())?;
 assert_eq!(
@@ -64,10 +65,12 @@ not populate.
 
 `open` and `open_with` are safe functions with a contract the compiler cannot
 check. Nothing may truncate or write the file for the life of the `GgufFile`.
-Truncation delivers `SIGBUS` on the next fault and kills the process. A
-write, from this process or another, is undefined behaviour for the slices
-`open` returns. `MAP_PRIVATE` does not take a private copy of a read-only
-file. To replace a model, write a new file and rename it over the old one.
+The result of truncation depends on the platform. `SIGBUS` on a later access,
+which kills the process, is one possible result, so do not rely on a crash to
+reveal a truncated file. A write, from this process or another, is undefined
+behaviour for the slices `open` returns. `MAP_PRIVATE` does not take a private
+copy of a read-only file. To replace a model, write a new file and rename it
+over the old one.
 
 The functions are not `unsafe fn` because no code at a call site can check or
 discharge that obligation. The one `unsafe` block is in `mapfile`, and `gguf`
@@ -228,8 +231,8 @@ a short buffer. `alignment` must fit in a `u32`.
 
 ## Validation rules
 
-The parser treats its input as hostile. It is at least as strict as
-`gguf.cpp` in llama.cpp b11576, the build pinned in
+The parser treats its input as hostile. Its rules follow `gguf.cpp` in
+llama.cpp b11576, the build pinned in
 [`tools/llama.cpp/PIN`](../../tools/llama.cpp/PIN):
 
 - Magic must be `GGUF`. Versions 2 and 3 are accepted. A big-endian file is
@@ -237,7 +240,7 @@ The parser treats its input as hostile. It is at least as strict as
 - Every count is checked against the remaining bytes before anything is
   allocated, and all offset and size arithmetic is checked.
 - Strings are at most 1 GiB and arrays at most 2^30 elements.
-- Metadata keys are unique. Arrays cannot nest.
+- Metadata keys are non-empty and unique. Arrays cannot nest.
 - `general.alignment`, when present, must be a `u32` power of two.
 - Tensor names are unique and shorter than 64 bytes.
 - Metadata keys and tensor names contain no NUL byte. String values may.
@@ -248,13 +251,24 @@ The parser treats its input as hostile. It is at least as strict as
   tensor's end rounded up to the alignment, with no gaps, and lies inside the
   input.
 
-It is stricter than that build in four places: strings must be valid UTF-8,
-keys must be non-empty, keys and tensor names must not contain a NUL byte, and
-bools must be `0` or `1`. llama.cpp added the NUL rule after b11576, in
+Four rules are stricter than in that build: strings must be valid UTF-8,
+keys and tensor names must not contain a NUL byte, bools must be `0` or `1`,
+and all tensor data must lie inside the input, which `gguf.cpp` checks only
+when its caller also loads the data. llama.cpp added the NUL rule after
+b11576, in
 [22d68b8](https://github.com/ggml-org/llama.cpp/commit/22d68b8ac3be9f81121b52268de6a8d094dacc07).
 
-Each rule has a test in
+Each rule above has a test in
 [`crates/gguf/tests/strictness.rs`](../../crates/gguf/tests/strictness.rs).
+
+Two rules are less strict than in b11576:
+
+- The input may end right after the last tensor's data. `gguf.cpp` rejects
+  such a file when its caller also loads the data, because it reads the
+  padding after the last tensor too.
+- A shape may have a zero dimension after a running product that exceeds
+  `i64::MAX` but fits in a `u64`, such as `[2^62, 2, 0]`. `gguf.cpp` rejects
+  that product. Scribe checks the final element count, which is 0.
 
 ## Errors
 

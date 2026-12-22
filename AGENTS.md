@@ -3,9 +3,9 @@
 Scribe is a from-scratch LLM inference engine in Rust, built in milestones from
 the [roadmap issue #1](https://github.com/maltemindedal/scribe/issues/1). Today
 its eleven crates include the GGUF parser, mapped files, block layouts, a
-scalar `f32` forward pass, CLI, comparison tools and xtask. A change has to
-keep every check green on both x86-64 Linux and arm64 macOS, keep `unsafe`
-where it is allowed, and leave the docs matching the code.
+scalar `f32` forward pass, token sampler, CLI, comparison tools and xtask. A
+change has to keep every check green on both x86-64 Linux and arm64 macOS, keep
+`unsafe` where it is allowed, and leave the docs matching the code.
 
 Scribe targets Unix only (Linux, macOS, and other Unix). Windows isn't
 supported. `mapfile` doesn't build there, because `memmap2` 0.9.12 gates
@@ -88,11 +88,23 @@ work to the roadmap.
 - A decision with a written rationale gets a record in
   `docs/architecture/decisions/`, in the shape of the existing ones.
 - Adding a doc: give it a row in `docs/README.md`.
-- `cargo xtask docs-check` runs inside `cargo test --workspace`. It fails when
-  a paragraph states where the `mmap` flags apply outside their one owner
-  (`FACTS` in `crates/xtask/src/docs.rs`; link to the owner instead), when a
-  "`A` depends on `B`" sentence disagrees with `Cargo.toml` and `Cargo.lock`,
-  or when an ignored-test count differs from the `#[ignore` attributes.
+- `cargo xtask docs-check` runs inside `cargo test --workspace`. It reads
+  Markdown outside code fences and whole-line comments in `.rs` and `.sh`
+  files. It skips `research/`, `target/`, `models/`, the llama.cpp checkout
+  and build, and every hidden directory except `.agents/`. It checks only
+  these statements, so a green run says nothing about any other:
+  - Where the `mmap` flags apply is stated only by their one owner (`FACTS`
+    in `crates/xtask/src/docs.rs`). Link to the owner instead.
+  - "`A` depends on `B`", "`A` depends on no workspace crate" and "`B`, which
+    `A` uses" match `[dependencies]` in `Cargo.toml`, or `Cargo.lock` for a
+    third-party `A`. A name that is neither a workspace crate nor in
+    `Cargo.lock` is skipped, and so are the decision records. This file and
+    the architecture overview must also name every dependency of each crate
+    whose dependencies they describe.
+  - Three fixed phrases (in `check`, same file) that deny third-party
+    dependencies, or call a list of them complete, must not leave one out.
+    Other wordings, and extra names in the list, are not checked.
+  - An ignored-test count equals the number of `#[ignore` attributes.
 
 ## Agent skills
 
@@ -116,7 +128,8 @@ Issues are tracked in GitHub Issues for `maltemindedal/scribe`. The roadmap,
 
 ### Labels
 
-`ready-for-agent` (fully specified), `needs-human` (needs the maintainer's
-hardware, files or a decision), `M0` to `M9` (milestones), `stretch`,
-`tracking`, plus the triage labels `needs-triage`, `needs-info`,
-`ready-for-human` and `wontfix`.
+`ready-for-agent` (fully specified), `needs-decision` (waits for a maintainer
+decision), `blocked` (waits for another issue or an external dependency),
+`priority: high`, `priority: medium` and `priority: low`, plus the triage
+labels `needs-triage`, `needs-info`, `ready-for-human` and `wontfix`.
+Milestones are GitHub milestones, not labels.

@@ -49,8 +49,9 @@ use gguf::GgufFile;
 use kernels::BlockQ8_0;
 
 // Nothing may truncate or write the file while the mapping is alive.
-// Truncation delivers SIGBUS on the next fault and kills the process. A write
-// is undefined behaviour for the slices this returns.
+// The result of truncation depends on the platform. SIGBUS on a later access,
+// which kills the process, is one possible result. A write is undefined
+// behaviour for the slices this returns.
 let file = GgufFile::open("models/Qwen3-0.6B-Q8_0.gguf")?;
 let q = file.tensor_blocks::<BlockQ8_0>("blk.0.attn_q.weight")?;
 println!("{} blocks", q.len());

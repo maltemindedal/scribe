@@ -57,11 +57,12 @@ impl GgufFile {
     ///
     /// # File contract
     ///
-    /// Nothing may truncate or write the file while this value is alive. A
-    /// fault on a page that no longer exists delivers `SIGBUS` and kills the
-    /// process. A write, by this process or another, is undefined behaviour
-    /// for the slices this type returns. `MAP_PRIVATE` with `PROT_READ` does
-    /// not take a private copy of the bytes.
+    /// Nothing may truncate or write the file while this value is alive. The
+    /// result of truncation depends on the platform. `SIGBUS` on a later
+    /// access, which kills the process, is one possible result, so do not rely
+    /// on a crash to reveal a truncated file. A write, by this process or
+    /// another, is undefined behaviour for the slices this type returns.
+    /// `MAP_PRIVATE` with `PROT_READ` does not take a private copy of the bytes.
     ///
     /// This is a safe function all the same. The obligation is on whoever
     /// controls the file system, and no code at a call site can check or
