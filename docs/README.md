@@ -3,7 +3,7 @@
 Scribe is in early development: the workspace, CI, the GGUF parser, `scribe info`, a first
 `f32` forward pass and a token sampler (not used by any command yet) exist,
 and the rest is planned on the [roadmap](https://github.com/maltemindedal/scribe/issues/1).
-These docs cover only what is built.
+These docs cover what is built, and decisions that are marked as not built.
 
 ## Tutorial
 
@@ -29,7 +29,7 @@ These docs cover only what is built.
 | [Configuration](reference/configuration.md) | Environment variables, the pinned toolchain and workspace settings. | Contributors |
 | [GGUF parser](reference/gguf-parser.md) | The `gguf` crate's API, validation rules and error kinds. | Contributors and library users |
 | [Tokenizer goldens](tokenizer.md) | The texts and token ids that the tokenizer has to match, how to regenerate them from llama.cpp, and why Scribe follows llama.cpp and not Hugging Face. | Contributors |
-| [Numerics](numerics.md) | The precision of each scalar operation, the accuracy of `expf`, and what the operations and the 16-bit float conversions do with infinity and NaN. | Contributors |
+| [Numerics](numerics.md) | The precision of each scalar operation, the accuracy of `expf`, and what the operations and the 16-bit float conversions do with infinity and NaN. Also the rules for Q8_0 products (decided, not built). | Contributors |
 
 ## Explanation
 
@@ -41,6 +41,7 @@ These docs cover only what is built.
 | [ADR 0003: Map GGUF files with memmap2, and keep blocks align-1](architecture/decisions/0003-mmap-and-align-1-blocks.md) | Why `gguf` maps with `memmap2`, why block structs live in `kernels`, and why Q8_K stays alignment 1. | Contributors |
 | [ADR 0004: Confine mmap to mapfile, and make open a safe function](architecture/decisions/0004-mapfile-and-safe-open.md) | Why the `mmap` call lives in its own crate, why the workspace forbids `unsafe`, and why `GgufFile::open` is no longer `unsafe`. | Contributors |
 | [ADR 0005: Load weights into owned memory, with the mapping as an option](architecture/decisions/0005-owned-weight-storage.md) | Why loading weights reads the file into an owned buffer by default, why `map_if_safe` is not used, and measured read times. | Contributors |
+| [ADR 0006: Fix the summation order of Q8_0 products](architecture/decisions/0006-q8-0-summation-order.md) | Why every Q8_0 kernel will add its blocks in one order (decided, not built), what that costs on NEON, and how the rules are tested. | Contributors |
 
 ## Models
 
