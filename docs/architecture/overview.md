@@ -160,3 +160,4 @@ CI does not build either one.
 - [0002: CI checks correctness only](decisions/0002-correctness-only-ci.md)
 - [0003: Map GGUF files with memmap2, and keep blocks align-1](decisions/0003-mmap-and-align-1-blocks.md)
 - [0004: Confine mmap to mapfile, and make open a safe function](decisions/0004-mapfile-and-safe-open.md)
+- [0005: Load weights into owned memory, with the mapping as an option](decisions/0005-owned-weight-storage.md) (decided, not built)
