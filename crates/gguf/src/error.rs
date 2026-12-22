@@ -43,6 +43,11 @@ pub enum ErrorKind {
     InvalidUtf8 {
         field: &'static str,
     },
+    /// A metadata key or tensor name contains a NUL byte. `offset` is that
+    /// byte.
+    ContainsNul {
+        field: &'static str,
+    },
     EmptyKey,
     DuplicateKey(String),
     InvalidValueType {
@@ -187,6 +192,9 @@ impl fmt::Display for Error {
             ),
             InvalidUtf8 { field } => {
                 write_invalid(f, self.offset, format_args!("{field} is not valid UTF-8"))
+            }
+            ContainsNul { field } => {
+                write_invalid(f, self.offset, format_args!("{field} contains a NUL byte"))
             }
             EmptyKey => write_invalid(f, self.offset, format_args!("empty metadata key")),
             DuplicateKey(k) => {

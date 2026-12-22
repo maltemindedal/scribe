@@ -229,7 +229,8 @@ a short buffer. `alignment` must fit in a `u32`.
 ## Validation rules
 
 The parser treats its input as hostile. It is at least as strict as
-llama.cpp's `gguf.cpp`:
+`gguf.cpp` in llama.cpp b11576, the build pinned in
+[`tools/llama.cpp/PIN`](../../tools/llama.cpp/PIN):
 
 - Magic must be `GGUF`. Versions 2 and 3 are accepted. A big-endian file is
   detected and rejected.
@@ -239,6 +240,7 @@ llama.cpp's `gguf.cpp`:
 - Metadata keys are unique. Arrays cannot nest.
 - `general.alignment`, when present, must be a `u32` power of two.
 - Tensor names are unique and shorter than 64 bytes.
+- Metadata keys and tensor names contain no NUL byte. String values may.
 - Tensors have at most 4 dimensions, each at most `i64::MAX`, and the element
   count must not overflow.
 - `dims()[0]` must be a multiple of the type's block size.
@@ -246,8 +248,10 @@ llama.cpp's `gguf.cpp`:
   tensor's end rounded up to the alignment, with no gaps, and lies inside the
   input.
 
-It is stricter than llama.cpp in three places: strings must be valid UTF-8,
-keys must be non-empty, and bools must be `0` or `1`.
+It is stricter than that build in four places: strings must be valid UTF-8,
+keys must be non-empty, keys and tensor names must not contain a NUL byte, and
+bools must be `0` or `1`. llama.cpp added the NUL rule after b11576, in
+[22d68b8](https://github.com/ggml-org/llama.cpp/commit/22d68b8ac3be9f81121b52268de6a8d094dacc07).
 
 Each rule has a test in
 [`crates/gguf/tests/strictness.rs`](../../crates/gguf/tests/strictness.rs).
@@ -267,6 +271,7 @@ problem was found and an `ErrorKind`. Its `Display` output starts with
 | `CountTooLarge { field, count }` | A count cannot fit in the remaining bytes. |
 | `StringTooLong`, `ArrayTooLong` | A string or array exceeds the cap. |
 | `InvalidUtf8 { field }` | A string is not valid UTF-8. |
+| `ContainsNul { field }` | A metadata key or tensor name contains a NUL byte. `offset` is that byte. |
 | `EmptyKey`, `DuplicateKey` | A metadata key is empty or repeated. |
 | `InvalidValueType`, `NestedArray`, `InvalidBool` | A metadata value is malformed. |
 | `AlignmentWrongType`, `BadAlignment` | `general.alignment` is not a `u32` power of two. |
