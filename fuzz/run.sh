@@ -27,4 +27,7 @@ for dest in stories260K.gguf stories15M-q8_0.gguf SmolLM2-135M-Instruct-Q8_0.ggu
   stem="${dest%.gguf}"
   cargo run -q --manifest-path "$root/Cargo.toml" -p gguf --bin gguf-card -- header "$models/$dest" > "corpus/parse/$stem"
 done
+# AddressSanitizer keeps 256 MB of freed memory by default. That alone can use
+# up the limit of 512 MB, which is meant for the parser.
+export ASAN_OPTIONS="${ASAN_OPTIONS:-quarantine_size_mb=64}"
 cargo +nightly fuzz run parse -- -rss_limit_mb=512 -timeout=10 -max_total_time=600

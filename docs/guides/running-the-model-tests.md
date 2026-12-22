@@ -172,11 +172,18 @@ bash fuzz/run.sh
 The script copies each CI header into `fuzz/corpus/parse/` and runs
 
 ```sh
-cargo +nightly fuzz run parse -- -rss_limit_mb=512 -timeout=10 -max_total_time=600
+ASAN_OPTIONS=quarantine_size_mb=64 cargo +nightly fuzz run parse -- -rss_limit_mb=512 -timeout=10 -max_total_time=600
 ```
 
-`-rss_limit_mb=512` stops the process if it passes 512 MiB. `-timeout=10`
+After a successful parse, the target reads every metadata value and array
+element, looks up every tensor's bytes and renders the header card. A header on
+its own fails to parse, because its tensor data is missing, so the two committed
+synthetic files are what reaches that part.
+
+`-rss_limit_mb=512` stops the process if it passes 512 MiB. AddressSanitizer
+holds back freed memory, 256 MB by default, and `quarantine_size_mb=64` keeps
+that from using up the limit. `-timeout=10`
 stops an input that runs longer than 10 seconds. `-max_total_time=600` stops
 the run after 600 seconds. A panic fails the run. PR CI runs the deterministic
 mutation test in section 2. The [weekly workflow](../../.github/workflows/scheduled.yml)
-fuzzes only the synthetic seed in a fresh directory.
+fuzzes only the two synthetic files in a fresh directory.

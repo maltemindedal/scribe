@@ -696,3 +696,17 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preallocation_is_capped() {
+        const COUNT: usize = 1 << 20;
+        let vec = capped_vec::<u8>(COUNT).capacity();
+        assert!(vec < COUNT, "capped_vec reserved {vec} entries");
+        let set = capped_set::<u8>(COUNT).capacity();
+        assert!(set < COUNT, "capped_set reserved {set} entries");
+    }
+}

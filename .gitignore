@@ -17,3 +17,4 @@ fuzz/corpus/*
 !fuzz/corpus/parse/
 fuzz/corpus/parse/*
 !fuzz/corpus/parse/minimal
+!fuzz/corpus/parse/types

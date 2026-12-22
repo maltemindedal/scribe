@@ -50,10 +50,15 @@ jobs:
           cargo fuzz --version
           cargo fetch --locked --manifest-path fuzz/Cargo.toml
           corpus=$(mktemp -d)
-          cp fuzz/corpus/parse/minimal "$corpus/"
-          echo "parse seed=94001, synthetic corpus, 120s maximum"
+          cp fuzz/corpus/parse/{minimal,types} "$corpus/"
+          # A new seed for every run and attempt. libFuzzer takes 0 as "random".
+          seed=$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))
+          echo "parse seed=$seed, synthetic corpus, 120s"
+          # AddressSanitizer keeps 256 MB of freed memory by default. That
+          # alone can use up the limit of 512 MB, which is meant for the parser.
+          export ASAN_OPTIONS=quarantine_size_mb=64
           CARGO_NET_OFFLINE=true cargo fuzz run parse "$corpus" -- \
-            -seed=94001 -rss_limit_mb=512 -timeout=10 -max_total_time=120 -runs=100000
+            -seed="$seed" -rss_limit_mb=512 -timeout=10 -max_total_time=120
           git diff --exit-code -- fuzz/Cargo.lock
 
   reference:

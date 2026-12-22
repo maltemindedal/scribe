@@ -164,8 +164,9 @@ in `crates/gguf/tests/golden/`. `tools/gguf_dump.py` regenerates one golden
 from a model file. The scalar dequantisers are compared with
 [gguf-py's results](../../crates/kernels/tests/golden/README.md) in the
 ordinary test run. `fuzz/` at the repository root is a cargo-fuzz target for
-`Gguf::parse`. The workspace `exclude` list contains `fuzz` and `research`.
-CI does not build either one.
+`Gguf::parse`, the accessors of a parsed file and the header card. The
+workspace `exclude` list contains `fuzz` and `research`. Only the weekly
+workflow builds `fuzz`, and CI does not build `research`.
 
 ## Decisions
 
