@@ -62,6 +62,7 @@ pub fn hex_digest(mut reader: impl Read) -> io::Result<String> {
         0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
         0x5be0cd19,
     ];
+    #[expect(clippy::disallowed_methods, reason = "constant size")]
     let mut buf = vec![0u8; 1 << 20];
     let mut pending = Vec::new();
     let mut total: u64 = 0;
@@ -123,6 +124,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "constant size")]
     fn million_a_spans_many_buffer_reads() {
         assert_eq!(
             digest(&vec![b'a'; 1_000_000]),

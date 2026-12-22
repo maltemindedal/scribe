@@ -450,11 +450,7 @@ impl<'a> Parser<'a> {
                 return Err(err_at(key_pos, ErrorKind::DuplicateKey(key.to_owned())));
             }
             let ty = self.value_type(key)?;
-            let value = if ty == ValueType::Array {
-                Value::Array(self.array_value(key)?)
-            } else {
-                self.scalar(key, ty)?
-            };
+            let value = self.value(key, ty)?;
             if key == ALIGNMENT_KEY {
                 self.alignment_key_pos = key_pos;
             }
@@ -474,7 +470,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn scalar(&mut self, key: &str, ty: ValueType) -> Result<Value<'a>> {
+    fn value(&mut self, key: &str, ty: ValueType) -> Result<Value<'a>> {
         use ValueType as T;
         let field = "kv.value";
         Ok(match ty {
@@ -494,7 +490,7 @@ impl<'a> Parser<'a> {
                 Value::Bool(b == 1)
             }
             T::String => Value::String(self.string(field)?),
-            T::Array => unreachable!("arrays are handled by array_value"),
+            T::Array => Value::Array(self.array_value(key)?),
         })
     }
 

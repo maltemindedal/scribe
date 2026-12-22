@@ -66,7 +66,7 @@ impl Model {
             x.extend_from_slice(&self.token_embd[row * c.n_embd..][..c.n_embd]);
         }
 
-        let mut freqs = vec![0.0; c.head_dim / 2];
+        let mut freqs = zeros(c.head_dim / 2);
         rope_freqs(c.rope_freq_base, &mut freqs);
         for (i, layer) in self.layers.iter().enumerate() {
             let mut trace = |name, ne: [usize; 3], data: &[f32]| {
@@ -130,8 +130,8 @@ impl Model {
         trace("Vcur", [d, c.n_head_kv, n], &v);
 
         let scale = 1.0 / (d as f32).sqrt();
-        let mut mixed = vec![0.0; n * q_dim];
-        let mut probs = vec![0.0; n];
+        let mut mixed = zeros(n * q_dim);
+        let mut probs = zeros(n);
         for (position, row) in mixed.chunks_exact_mut(q_dim).enumerate() {
             for (h, out) in row.chunks_exact_mut(d).enumerate() {
                 let query = &q[position * q_dim + h * d..][..d];
@@ -174,7 +174,7 @@ impl Model {
     }
 
     fn norm_rows(&self, x: &[f32], weight: &[f32]) -> Vec<f32> {
-        let mut out = vec![0.0; x.len()];
+        let mut out = zeros(x.len());
         let width = weight.len();
         for (x, out) in x.chunks_exact(width).zip(out.chunks_exact_mut(width)) {
             rms_norm(x, weight, self.config.rms_eps, out);
@@ -183,9 +183,19 @@ impl Model {
     }
 }
 
+/// The only way this pass allocates by size. `len` is a number of tokens, a
+/// width of the weights, or a product of the two.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the tokens are in memory, and check_tensors ties each width to a loaded tensor"
+)]
+fn zeros(len: usize) -> Vec<f32> {
+    vec![0.0; len]
+}
+
 /// Applies `w` to each row of `n_in` elements in `x`.
 fn matvec_rows(w: &[f32], x: &[f32], n_in: usize, n_out: usize) -> Vec<f32> {
-    let mut out = vec![0.0; x.len() / n_in * n_out];
+    let mut out = zeros(x.len() / n_in * n_out);
     for (x, out) in x.chunks_exact(n_in).zip(out.chunks_exact_mut(n_out)) {
         matvec(w, x, out);
     }

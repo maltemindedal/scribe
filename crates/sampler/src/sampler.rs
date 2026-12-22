@@ -182,10 +182,12 @@ impl Sampler {
         }
 
         let (recent, counts) = if params.penalizes() {
-            (
-                VecDeque::with_capacity(params.penalty_last_n),
-                vec![0; n_vocab],
-            )
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "`candidates` has n_vocab larger entries anyway"
+            )]
+            let counts = vec![0; n_vocab];
+            (VecDeque::with_capacity(params.penalty_last_n), counts)
         } else {
             (VecDeque::new(), Vec::new())
         };

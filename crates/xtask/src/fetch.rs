@@ -213,6 +213,7 @@ fn receive(
     // process that curl started can hold the pipe open after curl is gone.
     let read_all = move || {
         loop {
+            #[expect(clippy::disallowed_methods, reason = "constant size")]
             let mut chunk = vec![0; 64 * 1024];
             let read = stdout.read(&mut chunk).map(|n| {
                 chunk.truncate(n);

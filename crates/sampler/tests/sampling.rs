@@ -164,6 +164,7 @@ fn minus_infinity_means_impossible() {
 }
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "the test sets the size")]
 fn unusable_logits_are_errors() {
     let new = |never: &[u32], params| Sampler::new(3, never, params).unwrap();
     for temperature in [0.0, 1.0] {

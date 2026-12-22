@@ -304,9 +304,9 @@ fn custom_alignment_is_honoured() {
 #[test]
 fn tensor_name_must_be_shorter_than_64_bytes() {
     let mut b = Builder::valid();
-    b.tensors[1].name = vec![b'n'; 63];
+    b.tensors[1].name = [b'n'; 63].to_vec();
     assert!(Gguf::parse(&b.build()).is_ok());
-    b.tensors[1].name = vec![b'n'; 64];
+    b.tensors[1].name = [b'n'; 64].to_vec();
     assert!(matches!(b.kind(), ErrorKind::TensorNameTooLong { .. }));
 }
 
@@ -945,6 +945,7 @@ fn advice_and_locking_need_the_mapping() {
 }
 
 #[test]
+#[expect(clippy::disallowed_methods, reason = "the test sets the size")]
 fn owned_views_do_not_change_when_the_file_does() {
     let (path, bytes) = valid_file("rewritten");
     let file = GgufFile::open(&path).unwrap();

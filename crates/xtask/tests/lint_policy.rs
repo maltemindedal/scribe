@@ -520,6 +520,14 @@ fn every_member_takes_the_workspace_lints_or_is_an_unsafe_crate() {
     assert!(found.is_empty(), "\n{}", found.join("\n"));
 }
 
+/// Clippy cannot check this with an `#[expect]`, which itself turns the lint on.
+#[test]
+fn the_workspace_denies_unreachable() {
+    let workspace = fs::read_to_string(repo_root().join("Cargo.toml")).unwrap();
+    let lints = &sections(&workspace)["[workspace.lints.clippy]"];
+    assert!(lints.iter().any(|line| line == r#"unreachable = "deny""#));
+}
+
 /// The Cargo configuration can replace a dependency too.
 #[test]
 fn the_cargo_configuration_only_defines_aliases() {
@@ -893,4 +901,32 @@ fn a_table_that_adds_or_replaces_dependencies_is_reported() {
     }
     assert_eq!(config_problems("paths = [\"research/x\"]\n").len(), 1);
     assert_eq!(config_problems("[alias]\nx = \"run\"\n"), [""; 0]);
+}
+
+/// One function per ban in `clippy.toml` on `vec![x; n]`, `Vec::reserve`,
+/// `Vec::reserve_exact` and `String::with_capacity`. Without the ban, its
+/// `#[expect]` is unfulfilled and `cargo clippy --all-targets -- -D warnings`
+/// fails. That covers a misspelled path too, for which clippy only prints a
+/// warning and exits 0.
+#[expect(dead_code, reason = "only clippy reads these")]
+mod rejected_by_clippy {
+    #[expect(clippy::disallowed_methods, reason = "must be rejected")]
+    fn vec_from_elem(n: usize) -> Vec<u8> {
+        vec![0; n]
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "must be rejected")]
+    fn vec_reserve(bytes: &mut Vec<u8>, n: usize) {
+        bytes.reserve(n);
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "must be rejected")]
+    fn vec_reserve_exact(bytes: &mut Vec<u8>, n: usize) {
+        bytes.reserve_exact(n);
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "must be rejected")]
+    fn string_with_capacity(n: usize) -> String {
+        String::with_capacity(n)
+    }
 }

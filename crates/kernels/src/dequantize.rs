@@ -270,6 +270,7 @@ mod tests {
     ];
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "the test sets the size")]
     fn lengths_that_do_not_fit_are_errors_and_leave_the_output() {
         for (id, block_bytes, block_values) in TYPES {
             let (bytes, values) = (2 * block_bytes, 2 * block_values);
@@ -340,7 +341,7 @@ mod tests {
             // The sums are not read.
             bytes.extend([0xff; 32]);
         }
-        let mut out = vec![0.0; 512];
+        let mut out = [0.0; 512];
         dequantize_row(BlockQ8K::ID, &bytes, &mut out).unwrap();
         for (i, got) in out.into_iter().enumerate() {
             let scale = if i < 256 { 0.75 } else { -3.0 };

@@ -231,6 +231,11 @@ mod tests {
     const SIZES: [usize; 8] = [1, 7, 31, 33, 127, 128, 129, 1000];
     const PAIRINGS: [RopePairing; 2] = [RopePairing::Normal, RopePairing::Neox];
 
+    #[expect(clippy::disallowed_methods, reason = "the test sets the size")]
+    fn filled<T: Clone>(value: T, n: usize) -> Vec<T> {
+        vec![value; n]
+    }
+
     /// Deterministic values in about `[-2, 2]`. Each seed starts elsewhere in
     /// one sequence, so two operands never hold the same values.
     fn values(n: usize, seed: u32) -> Vec<f32> {
@@ -311,7 +316,7 @@ mod tests {
         for n in SIZES {
             for eps in [1e-6f32, 1e-5, 0.5] {
                 let (x, w) = (values(n, 3), values(n, 4));
-                let mut out = vec![0.0; n];
+                let mut out = filled(0.0, n);
                 rms_norm(&x, &w, eps, &mut out);
                 let mean = dot_f64(&x, &x).0 / n as f64;
                 for i in 0..n {
@@ -379,7 +384,7 @@ mod tests {
     #[test]
     fn softmax_of_a_fully_masked_row_is_zero() {
         for n in SIZES {
-            let mut x = vec![f32::NEG_INFINITY; n];
+            let mut x = filled(f32::NEG_INFINITY, n);
             softmax(&mut x);
             assert!(x.iter().all(|&v| v == 0.0), "{x:?}");
         }
@@ -392,7 +397,7 @@ mod tests {
         for n in SIZES {
             for at in [0, n - 1] {
                 for rest in [1.0, f32::NEG_INFINITY] {
-                    let mut x = vec![rest; n];
+                    let mut x = filled(rest, n);
                     x[at] = f32::NAN;
                     softmax(&mut x);
                     assert!(x.iter().all(|v| v.is_nan()), "{x:?}");
@@ -442,7 +447,7 @@ mod tests {
     fn swiglu_matches_f64() {
         for n in SIZES {
             let (gate, up) = (values(n, 6), values(n, 7));
-            let mut out = vec![0.0; n];
+            let mut out = filled(0.0, n);
             swiglu(&gate, &up, &mut out);
             for i in 0..n {
                 let gate = f64::from(gate[i]);
@@ -458,7 +463,7 @@ mod tests {
             for base in [10_000.0f32, 1_000_000.0] {
                 // Llama 3's divisors run from 1 to 8.
                 let divisors: Vec<f32> = values(n, 9).iter().map(|v| v + 3.7).collect();
-                let (mut plain, mut divided) = (vec![0.0; n], vec![0.0; n]);
+                let (mut plain, mut divided) = (filled(0.0, n), filled(0.0, n));
                 rope_freqs(base, &mut plain);
                 rope_freqs_with_divisors(base, &divisors, &mut divided);
                 for i in 0..n {
@@ -520,7 +525,7 @@ mod tests {
 
     /// `values(2 * n, seed)` after RoPE at `position`, with base 10,000.
     fn rotated(n: usize, seed: u32, position: usize, pairing: RopePairing) -> Vec<f32> {
-        let mut freqs = vec![0.0; n];
+        let mut freqs = filled(0.0, n);
         rope_freqs(10_000.0, &mut freqs);
         let mut head = values(2 * n, seed);
         rope(&mut head, position, &freqs, pairing);
@@ -530,7 +535,7 @@ mod tests {
     #[test]
     fn rope_matches_f64() {
         for n in SIZES {
-            let mut freqs = vec![0.0; n];
+            let mut freqs = filled(0.0, n);
             rope_freqs(10_000.0, &mut freqs);
             let head = values(2 * n, 7);
             for position in [1, 505, 40_000] {
@@ -602,14 +607,14 @@ mod tests {
                     d: 0x7e00u16.to_le_bytes(),
                     qs: [1; 32],
                 };
-                let mut table = vec![nan; 3 * blocks];
+                let mut table = filled(nan, 3 * blocks);
                 for (b, &(scale, _)) in scales[..blocks].iter().enumerate() {
                     table[row * blocks + b] = BlockQ8_0 {
                         d: scale.to_le_bytes(),
                         qs: std::array::from_fn(|i| (i as i8 - 16) * 8 + b as i8),
                     };
                 }
-                let mut out = vec![f32::NAN; 32 * blocks];
+                let mut out = filled(f32::NAN, 32 * blocks);
                 embedding_row_q8_0(&table, row, &mut out);
                 for (i, got) in out.into_iter().enumerate() {
                     let q = (i % 32) as f64 * 8.0 - 128.0 + (i / 32) as f64;
@@ -649,7 +654,7 @@ mod tests {
         });
         for len in [3, 5] {
             rejects("matmul: the output", || {
-                matmul(&[0.0; 4], &[0.0; 4], 2, &mut vec![0.0; len]);
+                matmul(&[0.0; 4], &[0.0; 4], 2, &mut filled(0.0, len));
             });
         }
         // Both slices are whole rows of 2 as well, but not for this output.
@@ -675,7 +680,7 @@ mod tests {
         });
         for len in [0, 31, 33] {
             rejects("embedding_row_q8_0: the row length", || {
-                embedding_row_q8_0(&[block; 2], 0, &mut vec![0.0; len]);
+                embedding_row_q8_0(&[block; 2], 0, &mut filled(0.0, len));
             });
         }
         rejects("embedding_row_q8_0: the table", || {

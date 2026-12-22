@@ -2,6 +2,10 @@
 # on the smallest item as #[expect(clippy::disallowed_methods, reason = "...")].
 disallowed-methods = [
   { path = "std::vec::Vec::with_capacity", reason = "a count read from a file must not size an allocation: in gguf call capped_vec(n); elsewhere use Vec::new() and push, or #[expect] when the size is a trusted constant" },
+  { path = "alloc::vec::from_elem", reason = "vec![x; n] allocates n items at once, and a count read from a file must not size an allocation: in gguf call capped_vec(n) and push; elsewhere push, or #[expect] when the size is a trusted constant or already bounded" },
+  { path = "std::vec::Vec::reserve", reason = "a count read from a file must not size an allocation: in gguf start with capped_vec(n) and push; elsewhere just push, or #[expect] when the size is a trusted constant" },
+  { path = "std::vec::Vec::reserve_exact", reason = "a count read from a file must not size an allocation: in gguf start with capped_vec(n) and push; elsewhere check a limit and call try_reserve_exact, or #[expect] when the size is a trusted constant" },
+  { path = "std::string::String::with_capacity", reason = "a length read from a file must not size an allocation: use String::new() and push_str, or #[expect] when the size is a trusted constant or already bounded" },
   { path = "std::collections::HashSet::with_capacity", reason = "a count read from a file must not size an allocation: in gguf call capped_set(n), or use HashSet::new()" },
   { path = "std::collections::HashMap::with_capacity", reason = "a count read from a file must not size an allocation: use HashMap::new(), or #[expect] when the size is a trusted constant" },
   { path = "f64::max", reason = "f64::max drops NaN silently: call bench::nan_max(a, b), which propagates NaN" },
