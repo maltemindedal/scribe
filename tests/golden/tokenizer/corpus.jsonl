@@ -1,0 +1,936 @@
+{"category": "ascii-prose", "text": "Hello, world!"}
+{"category": "ascii-prose", "text": "Hello world"}
+{"category": "ascii-prose", "text": "hello"}
+{"category": "ascii-prose", "text": "Hello"}
+{"category": "ascii-prose", "text": "HELLO"}
+{"category": "ascii-prose", "text": "a"}
+{"category": "ascii-prose", "text": "A"}
+{"category": "ascii-prose", "text": "I"}
+{"category": "ascii-prose", "text": "The quick test runs before the slow one."}
+{"category": "ascii-prose", "text": "The kettle clicked off, and for a moment the kitchen was silent."}
+{"category": "ascii-prose", "text": "She counted the boats twice: eleven on the way out, ten on the way back."}
+{"category": "ascii-prose", "text": "Rain is expected in the north; the south stays dry until Friday."}
+{"category": "ascii-prose", "text": "\"Is it open?\" asked the visitor. \"Only on Mondays,\" said the guard."}
+{"category": "ascii-prose", "text": "A tokenizer turns text into numbers, and a good one can turn them back again."}
+{"category": "ascii-prose", "text": "If the answer is no, say so; if it is yes, say why."}
+{"category": "ascii-prose", "text": "Three things matter here: the order, the size, and the direction."}
+{"category": "ascii-prose", "text": "The map was wrong, but it was wrong in a consistent way, so we could still use it."}
+{"category": "ascii-prose", "text": "Please read the instructions (all of them) before you open the box."}
+{"category": "ascii-prose", "text": "It was cold. It was dark. It was, all things considered, a good evening."}
+{"category": "ascii-prose", "text": "Nobody knew who had left the ladder there -- or why."}
+{"category": "ascii-prose", "text": "The museum's east wing holds clocks, compasses, sextants and one very large bell."}
+{"category": "ascii-prose", "text": "Turn left at the bakery, then right at the bridge, then ask again."}
+{"category": "ascii-prose", "text": "The committee met for four hours and agreed on the date of the next meeting."}
+{"category": "ascii-prose", "text": "First sentence. Second sentence! Third sentence? Fourth sentence..."}
+{"category": "ascii-prose", "text": "To whom it may concern:\n\nThe lift is out of order. Use the stairs.\n\nThe caretaker"}
+{"category": "ascii-prose", "text": "Dear reader,\nthis letter has short lines\nand no trailing newline."}
+{"category": "ascii-prose", "text": "Shopping list:\n- flour\n- two lemons\n- a box of nails\n- string\n"}
+{"category": "ascii-prose", "text": "The the word word is is repeated repeated."}
+{"category": "ascii-prose", "text": "antidisestablishmentarianism and floccinaucinihilipilification"}
+{"category": "ascii-prose", "text": "unbelievably overcomplicated reinterpretations of straightforward misunderstandings"}
+{"category": "ascii-prose", "text": "ThisIsCamelCase and this_is_snake_case and THIS-IS-KEBAB"}
+{"category": "ascii-prose", "text": "iPhone, eBay, McIntosh, LaTeX, OpenGL, WebAssembly, x86_64, arm64"}
+{"category": "ascii-prose", "text": "i.e. e.g. etc. vs. Dr. No. 5 p.m. U.S. approx."}
+{"category": "ascii-prose", "text": "I'm"}
+{"category": "ascii-prose", "text": "you're"}
+{"category": "ascii-prose", "text": "we've"}
+{"category": "ascii-prose", "text": "she'll"}
+{"category": "ascii-prose", "text": "he'd"}
+{"category": "ascii-prose", "text": "it's"}
+{"category": "ascii-prose", "text": "don't"}
+{"category": "ascii-prose", "text": "can't"}
+{"category": "ascii-prose", "text": "I'M"}
+{"category": "ascii-prose", "text": "YOU'RE"}
+{"category": "ascii-prose", "text": "WE'VE"}
+{"category": "ascii-prose", "text": "SHE'LL"}
+{"category": "ascii-prose", "text": "HE'D"}
+{"category": "ascii-prose", "text": "IT'S"}
+{"category": "ascii-prose", "text": "DON'T"}
+{"category": "ascii-prose", "text": "I'm sure we'll find that they've moved; it's what she'd do, isn't it?"}
+{"category": "ascii-prose", "text": "'s"}
+{"category": "ascii-prose", "text": "'t"}
+{"category": "ascii-prose", "text": "'re"}
+{"category": "ascii-prose", "text": "'ve"}
+{"category": "ascii-prose", "text": "'m"}
+{"category": "ascii-prose", "text": "'ll"}
+{"category": "ascii-prose", "text": "'d"}
+{"category": "ascii-prose", "text": "'S"}
+{"category": "ascii-prose", "text": "'Re"}
+{"category": "ascii-prose", "text": "'lL"}
+{"category": "ascii-prose", "text": "'x"}
+{"category": "ascii-prose", "text": "''s"}
+{"category": "ascii-prose", "text": "' s"}
+{"category": "ascii-prose", "text": "'"}
+{"category": "ascii-prose", "text": "''"}
+{"category": "ascii-prose", "text": "'''"}
+{"category": "ascii-prose", "text": "the dogs' bowls"}
+{"category": "ascii-prose", "text": "rock 'n' roll"}
+{"category": "ascii-prose", "text": "o'clock"}
+{"category": "ascii-prose", "text": "y'all'd've"}
+{"category": "ascii-prose", "text": "'tis the season"}
+{"category": "ascii-prose", "text": "a's b't c're d've e'm f'll g'd"}
+{"category": "ascii-prose", "text": "it\u2019s, we\u2019ll and they\u2019ve with curly quotes"}
+{"category": "ascii-prose", "text": "'ſ and 'ſa"}
+{"category": "ascii-prose", "text": "it's\nwe're\tthey'll  he'd"}
+{"category": "code", "text": "fn main() {\n    println!(\"Hello, world!\");\n}\n"}
+{"category": "code", "text": "def area(w, h):\n    \"\"\"Return the area.\"\"\"\n    return w * h\n"}
+{"category": "code", "text": "for i in range(10):\n\tif i % 2 == 0:\n\t\tcontinue\n\tprint(i)\n"}
+{"category": "code", "text": "#include <stdio.h>\n\nint main(void) {\n  printf(\"%d\\n\", 42);\n  return 0;\n}"}
+{"category": "code", "text": "let xs: Vec<u32> = (0..n).map(|i| i * 2).collect();"}
+{"category": "code", "text": "impl<'a> Iterator for Pieces<'a> {\n    type Item = &'a str;\n\n    fn next(&mut self) -> Option<Self::Item> {\n        None\n    }\n}"}
+{"category": "code", "text": "SELECT id, name FROM boats WHERE length > 10.5 AND harbour IS NOT NULL ORDER BY name;"}
+{"category": "code", "text": "if (a && b || !c) { return a ? b : c; }"}
+{"category": "code", "text": "x += 1; y -= 2; z *= 3; w /= 4; v %= 5; u <<= 6;"}
+{"category": "code", "text": "a == b != c <= d >= e -> f => g :: h ... i ..= j"}
+{"category": "code", "text": "{\"key\": [1, 2.5, null, true], \"nested\": {\"a\": \"b\"}}"}
+{"category": "code", "text": "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\n"}
+{"category": "code", "text": "<div class=\"card\"><p>Text &amp; more</p></div>"}
+{"category": "code", "text": "<!DOCTYPE html>\n<html lang=\"sv\">\n  <body></body>\n</html>"}
+{"category": "code", "text": "$ cargo test --locked -p demo -- --nocapture"}
+{"category": "code", "text": "cat file.txt | sort | uniq -c | sort -rn | head -5"}
+{"category": "code", "text": "export PATH=\"$HOME/bin:$PATH\""}
+{"category": "code", "text": "C:\\Temp\\new\\file.txt"}
+{"category": "code", "text": "/usr/local/share/demo/README.md"}
+{"category": "code", "text": "https://example.com/a/b?c=d&e=f#g"}
+{"category": "code", "text": "mailto:someone@example.com"}
+{"category": "code", "text": "^[a-z0-9_.+-]+@[a-z0-9-]+\\.[a-z]{2,}$"}
+{"category": "code", "text": "\\p{L}+|\\p{N}{1,3}|\\s+(?!\\S)"}
+{"category": "code", "text": "0x1F600 0b1010 0o755 1e-9 1_000_000 3.14f32"}
+{"category": "code", "text": "/* block\n * comment\n */\n// line comment\n"}
+{"category": "code", "text": "# Title\n\n## Section\n\nSome *emphasis*, some **strong** text and `code`.\n\n```sh\nls -la\n```\n"}
+{"category": "code", "text": "| a | b |\n|---|---|\n| 1 | 2 |\n"}
+{"category": "code", "text": "- [ ] open\n- [x] done\n    - nested\n"}
+{"category": "code", "text": "diff --git a/x b/x\n@@ -1,2 +1,2 @@\n-old\n+new\n"}
+{"category": "code", "text": "        deeply indented\n            deeper\n    back\nend"}
+{"category": "code", "text": "class A:\n    pass\n\n\nclass B(A):\n    pass\n\n\n"}
+{"category": "code", "text": "function f(a,b){return a+b};f(1,2)"}
+{"category": "code", "text": "x=1;y=2;z=x+y"}
+{"category": "code", "text": "#!/usr/bin/env bash\nset -euo pipefail\n"}
+{"category": "code", "text": "\\begin{equation}\n  e^{i\\pi} + 1 = 0\n\\end{equation}"}
+{"category": "code", "text": "2026-12-22T21:30:00Z ERROR [worker-3] request failed: timeout after 30s (attempt 2/5)"}
+{"category": "code", "text": "git commit -m \"fix: handle empty input\""}
+{"category": "code", "text": "std::unordered_map<std::string, std::vector<int>> m;"}
+{"category": "code", "text": "%s %d %05.2f %-10s|%%"}
+{"category": "whitespace", "text": " "}
+{"category": "whitespace", "text": "  "}
+{"category": "whitespace", "text": "   "}
+{"category": "whitespace", "text": "    "}
+{"category": "whitespace", "text": "     "}
+{"category": "whitespace", "text": "        "}
+{"category": "whitespace", "text": "\t"}
+{"category": "whitespace", "text": "\t\t"}
+{"category": "whitespace", "text": "\t\t\t"}
+{"category": "whitespace", "text": "\n"}
+{"category": "whitespace", "text": "\n\n"}
+{"category": "whitespace", "text": "\n\n\n"}
+{"category": "whitespace", "text": "\n\n\n\n"}
+{"category": "whitespace", "text": "\r"}
+{"category": "whitespace", "text": "\r\n"}
+{"category": "whitespace", "text": "\r\n\r\n"}
+{"category": "whitespace", "text": " \t"}
+{"category": "whitespace", "text": "\t "}
+{"category": "whitespace", "text": " \t "}
+{"category": "whitespace", "text": "\t \t"}
+{"category": "whitespace", "text": " \n"}
+{"category": "whitespace", "text": "\n "}
+{"category": "whitespace", "text": "  \n"}
+{"category": "whitespace", "text": "\n  "}
+{"category": "whitespace", "text": "\t\n"}
+{"category": "whitespace", "text": "\n\t"}
+{"category": "whitespace", "text": " \n "}
+{"category": "whitespace", "text": " \n\n "}
+{"category": "whitespace", "text": "\n \n"}
+{"category": "whitespace", "text": "\n  \n  \n"}
+{"category": "whitespace", "text": "  \r\n  "}
+{"category": "whitespace", "text": "\r\r"}
+{"category": "whitespace", "text": "\n\r"}
+{"category": "whitespace", "text": "\u000b"}
+{"category": "whitespace", "text": "\f"}
+{"category": "whitespace", "text": " \u000b\f "}
+{"category": "whitespace", "text": "a b"}
+{"category": "whitespace", "text": "a  b"}
+{"category": "whitespace", "text": "a   b"}
+{"category": "whitespace", "text": "a    b"}
+{"category": "whitespace", "text": "a     b"}
+{"category": "whitespace", "text": "a        b"}
+{"category": "whitespace", "text": "a\tb"}
+{"category": "whitespace", "text": "a\t\tb"}
+{"category": "whitespace", "text": "a\t\t\tb"}
+{"category": "whitespace", "text": "a\nb"}
+{"category": "whitespace", "text": "a\n\nb"}
+{"category": "whitespace", "text": "a\n\n\nb"}
+{"category": "whitespace", "text": "a\n\n\n\nb"}
+{"category": "whitespace", "text": "a\rb"}
+{"category": "whitespace", "text": "a\r\nb"}
+{"category": "whitespace", "text": "a\r\n\r\nb"}
+{"category": "whitespace", "text": "a \tb"}
+{"category": "whitespace", "text": "a\t b"}
+{"category": "whitespace", "text": "a \t b"}
+{"category": "whitespace", "text": "a\t \tb"}
+{"category": "whitespace", "text": "a \nb"}
+{"category": "whitespace", "text": "a\n b"}
+{"category": "whitespace", "text": "a  \nb"}
+{"category": "whitespace", "text": "a\n  b"}
+{"category": "whitespace", "text": "a\t\nb"}
+{"category": "whitespace", "text": "a\n\tb"}
+{"category": "whitespace", "text": "a \n b"}
+{"category": "whitespace", "text": "a \n\n b"}
+{"category": "whitespace", "text": "a\n \nb"}
+{"category": "whitespace", "text": "a\n  \n  \nb"}
+{"category": "whitespace", "text": "a  \r\n  b"}
+{"category": "whitespace", "text": "a\r\rb"}
+{"category": "whitespace", "text": "a\n\rb"}
+{"category": "whitespace", "text": "a\u000bb"}
+{"category": "whitespace", "text": "a\fb"}
+{"category": "whitespace", "text": "a \u000b\f b"}
+{"category": "whitespace", "text": "1 2"}
+{"category": "whitespace", "text": "! ?"}
+{"category": "whitespace", "text": "end. Next"}
+{"category": "whitespace", "text": ") ("}
+{"category": "whitespace", "text": "1  2"}
+{"category": "whitespace", "text": "!  ?"}
+{"category": "whitespace", "text": "end.  Next"}
+{"category": "whitespace", "text": ")  ("}
+{"category": "whitespace", "text": "1   2"}
+{"category": "whitespace", "text": "!   ?"}
+{"category": "whitespace", "text": "end.   Next"}
+{"category": "whitespace", "text": ")   ("}
+{"category": "whitespace", "text": "1\t2"}
+{"category": "whitespace", "text": "!\t?"}
+{"category": "whitespace", "text": "end.\tNext"}
+{"category": "whitespace", "text": ")\t("}
+{"category": "whitespace", "text": "1\n2"}
+{"category": "whitespace", "text": "!\n?"}
+{"category": "whitespace", "text": "end.\nNext"}
+{"category": "whitespace", "text": ")\n("}
+{"category": "whitespace", "text": "1\n\n2"}
+{"category": "whitespace", "text": "!\n\n?"}
+{"category": "whitespace", "text": "end.\n\nNext"}
+{"category": "whitespace", "text": ")\n\n("}
+{"category": "whitespace", "text": "1 \n2"}
+{"category": "whitespace", "text": "! \n?"}
+{"category": "whitespace", "text": "end. \nNext"}
+{"category": "whitespace", "text": ") \n("}
+{"category": "whitespace", "text": "1\n 2"}
+{"category": "whitespace", "text": "!\n ?"}
+{"category": "whitespace", "text": "end.\n Next"}
+{"category": "whitespace", "text": ")\n ("}
+{"category": "whitespace", "text": "1\r\n2"}
+{"category": "whitespace", "text": "!\r\n?"}
+{"category": "whitespace", "text": "end.\r\nNext"}
+{"category": "whitespace", "text": ")\r\n("}
+{"category": "whitespace", "text": "1  \n  2"}
+{"category": "whitespace", "text": "!  \n  ?"}
+{"category": "whitespace", "text": "end.  \n  Next"}
+{"category": "whitespace", "text": ")  \n  ("}
+{"category": "whitespace", "text": "1\t\t2"}
+{"category": "whitespace", "text": "!\t\t?"}
+{"category": "whitespace", "text": "end.\t\tNext"}
+{"category": "whitespace", "text": ")\t\t("}
+{"category": "whitespace", "text": "a\u0085b"}
+{"category": "whitespace", "text": "a\u00a0b"}
+{"category": "whitespace", "text": "a\u1680b"}
+{"category": "whitespace", "text": "a\u2000b"}
+{"category": "whitespace", "text": "a\u2001b"}
+{"category": "whitespace", "text": "a\u2002b"}
+{"category": "whitespace", "text": "a\u2003b"}
+{"category": "whitespace", "text": "a\u2004b"}
+{"category": "whitespace", "text": "a\u2005b"}
+{"category": "whitespace", "text": "a\u2006b"}
+{"category": "whitespace", "text": "a\u2007b"}
+{"category": "whitespace", "text": "a\u2008b"}
+{"category": "whitespace", "text": "a\u2009b"}
+{"category": "whitespace", "text": "a\u200ab"}
+{"category": "whitespace", "text": "a\u2028b"}
+{"category": "whitespace", "text": "a\u2029b"}
+{"category": "whitespace", "text": "a\u202fb"}
+{"category": "whitespace", "text": "a\u205fb"}
+{"category": "whitespace", "text": "a\u3000b"}
+{"category": "whitespace", "text": "\u00a0\u00a0"}
+{"category": "whitespace", "text": "a \u00a0 b"}
+{"category": "whitespace", "text": "a\u00a0\u00a0b\u00a0"}
+{"category": "whitespace", "text": "\n\u00a0\n"}
+{"category": "whitespace", "text": "\u2003\u2003"}
+{"category": "whitespace", "text": "a \u2003 b"}
+{"category": "whitespace", "text": "a\u2003\u2003b\u2003"}
+{"category": "whitespace", "text": "\n\u2003\n"}
+{"category": "whitespace", "text": "\u2028\u2028"}
+{"category": "whitespace", "text": "a \u2028 b"}
+{"category": "whitespace", "text": "a\u2028\u2028b\u2028"}
+{"category": "whitespace", "text": "\n\u2028\n"}
+{"category": "whitespace", "text": "\u3000\u3000"}
+{"category": "whitespace", "text": "a \u3000 b"}
+{"category": "whitespace", "text": "a\u3000\u3000b\u3000"}
+{"category": "whitespace", "text": "\n\u3000\n"}
+{"category": "whitespace", "text": "\u200bzero\u200bwidth\u200b"}
+{"category": "whitespace", "text": "\ufeffafter a byte order mark"}
+{"category": "whitespace", "text": "word\u2060joiner"}
+{"category": "whitespace", "text": "a \u200b b"}
+{"category": "whitespace", "text": "\u180e"}
+{"category": "whitespace", "text": "tab\tseparated\tvalues\n1\t2\t3\n"}
+{"category": "whitespace", "text": "column one    column two        column three"}
+{"category": "edge-whitespace", "text": " word"}
+{"category": "edge-whitespace", "text": "word "}
+{"category": "edge-whitespace", "text": "  word"}
+{"category": "edge-whitespace", "text": "word  "}
+{"category": "edge-whitespace", "text": " word "}
+{"category": "edge-whitespace", "text": "\nword"}
+{"category": "edge-whitespace", "text": "word\n"}
+{"category": "edge-whitespace", "text": "\tword"}
+{"category": "edge-whitespace", "text": "word\t"}
+{"category": "edge-whitespace", "text": "word\n\n"}
+{"category": "edge-whitespace", "text": "word \n"}
+{"category": "edge-whitespace", "text": " two words"}
+{"category": "edge-whitespace", "text": "two words "}
+{"category": "edge-whitespace", "text": "  two words"}
+{"category": "edge-whitespace", "text": "two words  "}
+{"category": "edge-whitespace", "text": " two words "}
+{"category": "edge-whitespace", "text": "\ntwo words"}
+{"category": "edge-whitespace", "text": "two words\n"}
+{"category": "edge-whitespace", "text": "\ttwo words"}
+{"category": "edge-whitespace", "text": "two words\t"}
+{"category": "edge-whitespace", "text": "two words\n\n"}
+{"category": "edge-whitespace", "text": "two words \n"}
+{"category": "edge-whitespace", "text": " 1"}
+{"category": "edge-whitespace", "text": "1 "}
+{"category": "edge-whitespace", "text": "  1"}
+{"category": "edge-whitespace", "text": "1  "}
+{"category": "edge-whitespace", "text": " 1 "}
+{"category": "edge-whitespace", "text": "\n1"}
+{"category": "edge-whitespace", "text": "1\n"}
+{"category": "edge-whitespace", "text": "\t1"}
+{"category": "edge-whitespace", "text": "1\t"}
+{"category": "edge-whitespace", "text": "1\n\n"}
+{"category": "edge-whitespace", "text": "1 \n"}
+{"category": "edge-whitespace", "text": " 42"}
+{"category": "edge-whitespace", "text": "42 "}
+{"category": "edge-whitespace", "text": "  42"}
+{"category": "edge-whitespace", "text": "42  "}
+{"category": "edge-whitespace", "text": " 42 "}
+{"category": "edge-whitespace", "text": "\n42"}
+{"category": "edge-whitespace", "text": "42\n"}
+{"category": "edge-whitespace", "text": "\t42"}
+{"category": "edge-whitespace", "text": "42\t"}
+{"category": "edge-whitespace", "text": "42\n\n"}
+{"category": "edge-whitespace", "text": "42 \n"}
+{"category": "edge-whitespace", "text": " !"}
+{"category": "edge-whitespace", "text": "! "}
+{"category": "edge-whitespace", "text": "  !"}
+{"category": "edge-whitespace", "text": "!  "}
+{"category": "edge-whitespace", "text": " ! "}
+{"category": "edge-whitespace", "text": "\n!"}
+{"category": "edge-whitespace", "text": "!\n"}
+{"category": "edge-whitespace", "text": "\t!"}
+{"category": "edge-whitespace", "text": "!\t"}
+{"category": "edge-whitespace", "text": "!\n\n"}
+{"category": "edge-whitespace", "text": "! \n"}
+{"category": "edge-whitespace", "text": " ..."}
+{"category": "edge-whitespace", "text": "... "}
+{"category": "edge-whitespace", "text": "  ..."}
+{"category": "edge-whitespace", "text": "...  "}
+{"category": "edge-whitespace", "text": " ... "}
+{"category": "edge-whitespace", "text": "\n..."}
+{"category": "edge-whitespace", "text": "...\n"}
+{"category": "edge-whitespace", "text": "\t..."}
+{"category": "edge-whitespace", "text": "...\t"}
+{"category": "edge-whitespace", "text": "...\n\n"}
+{"category": "edge-whitespace", "text": "... \n"}
+{"category": "edge-whitespace", "text": " (x)"}
+{"category": "edge-whitespace", "text": "(x) "}
+{"category": "edge-whitespace", "text": "  (x)"}
+{"category": "edge-whitespace", "text": "(x)  "}
+{"category": "edge-whitespace", "text": " (x) "}
+{"category": "edge-whitespace", "text": "\n(x)"}
+{"category": "edge-whitespace", "text": "(x)\n"}
+{"category": "edge-whitespace", "text": "\t(x)"}
+{"category": "edge-whitespace", "text": "(x)\t"}
+{"category": "edge-whitespace", "text": "(x)\n\n"}
+{"category": "edge-whitespace", "text": "(x) \n"}
+{"category": "edge-whitespace", "text": " å"}
+{"category": "edge-whitespace", "text": "å "}
+{"category": "edge-whitespace", "text": "  å"}
+{"category": "edge-whitespace", "text": "å  "}
+{"category": "edge-whitespace", "text": " å "}
+{"category": "edge-whitespace", "text": "\nå"}
+{"category": "edge-whitespace", "text": "å\n"}
+{"category": "edge-whitespace", "text": "\tå"}
+{"category": "edge-whitespace", "text": "å\t"}
+{"category": "edge-whitespace", "text": "å\n\n"}
+{"category": "edge-whitespace", "text": "å \n"}
+{"category": "edge-whitespace", "text": " 日"}
+{"category": "edge-whitespace", "text": "日 "}
+{"category": "edge-whitespace", "text": "  日"}
+{"category": "edge-whitespace", "text": "日  "}
+{"category": "edge-whitespace", "text": " 日 "}
+{"category": "edge-whitespace", "text": "\n日"}
+{"category": "edge-whitespace", "text": "日\n"}
+{"category": "edge-whitespace", "text": "\t日"}
+{"category": "edge-whitespace", "text": "日\t"}
+{"category": "edge-whitespace", "text": "日\n\n"}
+{"category": "edge-whitespace", "text": "日 \n"}
+{"category": "edge-whitespace", "text": " \ud83d\ude00"}
+{"category": "edge-whitespace", "text": "\ud83d\ude00 "}
+{"category": "edge-whitespace", "text": "  \ud83d\ude00"}
+{"category": "edge-whitespace", "text": "\ud83d\ude00  "}
+{"category": "edge-whitespace", "text": " \ud83d\ude00 "}
+{"category": "edge-whitespace", "text": "\n\ud83d\ude00"}
+{"category": "edge-whitespace", "text": "\ud83d\ude00\n"}
+{"category": "edge-whitespace", "text": "\t\ud83d\ude00"}
+{"category": "edge-whitespace", "text": "\ud83d\ude00\t"}
+{"category": "edge-whitespace", "text": "\ud83d\ude00\n\n"}
+{"category": "edge-whitespace", "text": "\ud83d\ude00 \n"}
+{"category": "edge-whitespace", "text": "   leading"}
+{"category": "edge-whitespace", "text": "trailing   "}
+{"category": "edge-whitespace", "text": "\r\nboth\r\n"}
+{"category": "edge-whitespace", "text": "   \n  mixed  \n   "}
+{"category": "digits", "text": "1234567890"}
+{"category": "digits", "text": "1"}
+{"category": "digits", "text": "12"}
+{"category": "digits", "text": "123"}
+{"category": "digits", "text": "1234"}
+{"category": "digits", "text": "12345"}
+{"category": "digits", "text": "123456"}
+{"category": "digits", "text": "1234567"}
+{"category": "digits", "text": "12345678"}
+{"category": "digits", "text": "123456789"}
+{"category": "digits", "text": "123456789012"}
+{"category": "digits", "text": "12345678901234567890"}
+{"category": "digits", "text": "123456789012345678901234567890"}
+{"category": "digits", "text": "0"}
+{"category": "digits", "text": "00"}
+{"category": "digits", "text": "000"}
+{"category": "digits", "text": "0000"}
+{"category": "digits", "text": "007"}
+{"category": "digits", "text": "10"}
+{"category": "digits", "text": "100"}
+{"category": "digits", "text": "1000"}
+{"category": "digits", "text": "10000"}
+{"category": "digits", "text": "1000000"}
+{"category": "digits", "text": "1,000,000"}
+{"category": "digits", "text": "1.000.000,50"}
+{"category": "digits", "text": "1 000 000"}
+{"category": "digits", "text": "1'000'000"}
+{"category": "digits", "text": "3.14159265358979"}
+{"category": "digits", "text": "-273.15"}
+{"category": "digits", "text": "+46"}
+{"category": "digits", "text": "1e10"}
+{"category": "digits", "text": "6.02e23"}
+{"category": "digits", "text": "0.5%"}
+{"category": "digits", "text": "99.9 %"}
+{"category": "digits", "text": "1/2"}
+{"category": "digits", "text": "2^10"}
+{"category": "digits", "text": "10:30"}
+{"category": "digits", "text": "2026-12-22"}
+{"category": "digits", "text": "22/12/2026"}
+{"category": "digits", "text": "+46 (0)00-000 00 00"}
+{"category": "digits", "text": "ISBN 000-0-00-000000-0"}
+{"category": "digits", "text": "a1b2c3"}
+{"category": "digits", "text": "1a"}
+{"category": "digits", "text": "a1"}
+{"category": "digits", "text": "1st 2nd 3rd 4th"}
+{"category": "digits", "text": "v1.2.3-rc.4"}
+{"category": "digits", "text": "room 101"}
+{"category": "digits", "text": "x1 y22 z333 w4444"}
+{"category": "digits", "text": "12 345 6789"}
+{"category": "digits", "text": "1234 5678 9012 3456"}
+{"category": "digits", "text": "12.34.56.78"}
+{"category": "digits", "text": "127.0.0.1:8080"}
+{"category": "digits", "text": "year 1999 and 2000"}
+{"category": "digits", "text": "1\n2\n3\n"}
+{"category": "digits", "text": "0123456789abcdef"}
+{"category": "digits", "text": "v2beta12"}
+{"category": "digits", "text": "\u0661\u0662\u0663\u0664"}
+{"category": "digits", "text": "\u0967\u0968\u0969"}
+{"category": "digits", "text": "½ ¾ ² ³ ¹"}
+{"category": "digits", "text": "\u2160 \u2161 \u2162 \u2167"}
+{"category": "digits", "text": "\u2460\u2461\u2462"}
+{"category": "digits", "text": "\uff11\uff12\uff13"}
+{"category": "digits", "text": "一二三"}
+{"category": "digits", "text": "x² + y² = z²"}
+{"category": "digits", "text": "H\u2082O"}
+{"category": "digits", "text": "1\u00a0234\u202f567"}
+{"category": "digits", "text": "\ud835\udfce\ud835\udfcf\ud835\udfd0"}
+{"category": "digits", "text": "99999999999999999999999999999999999999999999999999"}
+{"category": "swedish", "text": "å"}
+{"category": "swedish", "text": "ä"}
+{"category": "swedish", "text": "ö"}
+{"category": "swedish", "text": "Å"}
+{"category": "swedish", "text": "Ä"}
+{"category": "swedish", "text": "Ö"}
+{"category": "swedish", "text": "åäö"}
+{"category": "swedish", "text": "ÅÄÖ"}
+{"category": "swedish", "text": "Räksmörgås"}
+{"category": "swedish", "text": "räksmörgås"}
+{"category": "swedish", "text": "Hej världen!"}
+{"category": "swedish", "text": "God morgon, hur mår du?"}
+{"category": "swedish", "text": "Åtta blöta älgar åt äpplen på ön medan gässen såg på."}
+{"category": "swedish", "text": "Yxan låg kvar på bänken bredvid zinkhinken."}
+{"category": "swedish", "text": "På ön finns en å, och i ån är det ål."}
+{"category": "swedish", "text": "Båten går från Skärgårdsstaden klockan åtta och är framme före tio."}
+{"category": "swedish", "text": "Det blåser hårt på fjället, så vi stannar i stugan tills i morgon."}
+{"category": "swedish", "text": "Köp mjölk, smör, ägg och två limpor bröd."}
+{"category": "swedish", "text": "Överenskommelsen gäller från och med årsskiftet."}
+{"category": "swedish", "text": "Kön till kassan är längre än vanligt."}
+{"category": "swedish", "text": "Glöm inte nycklarna på köksbordet!"}
+{"category": "swedish", "text": "Är du säker på att tåget går från spår två?"}
+{"category": "swedish", "text": "Jag tycker att förslaget är bra, men att det bör förtydligas."}
+{"category": "swedish", "text": "Barnen åkte släde nedför backen och skrattade hela vägen."}
+{"category": "swedish", "text": "Smörgåsbord, köttbullar, lingonsylt och pressgurka."}
+{"category": "swedish", "text": "Älgen stod stilla mitt på vägen och såg förvånad ut."}
+{"category": "swedish", "text": "Cykelställsbesiktningsprotokoll"}
+{"category": "swedish", "text": "Skärgårdsfärjetidtabellsändringsförslag"}
+{"category": "swedish", "text": "Priset är 1 299 kr (inkl. moms)."}
+{"category": "swedish", "text": "Mötet börjar kl. 09.30 i sal Björken."}
+{"category": "swedish", "text": "Vad är klockan? \u2013 Kvart över tre."}
+{"category": "swedish", "text": "\u201dKom in\u201d, sade hon, \u201doch stäng dörren efter dig.\u201d"}
+{"category": "swedish", "text": "I skåpet låg:\n\u2013 en ficklampa\n\u2013 två ljus\n\u2013 en ask tändstickor\n"}
+{"category": "swedish", "text": "Idén om ett kafé vid Medelhavet lät som en kliché."}
+{"category": "swedish", "text": "FÖRBJUDET ATT BADA"}
+{"category": "swedish", "text": "Tillträde förbjudet för obehöriga. Gäller även dig, Åke!"}
+{"category": "swedish", "text": "Hösten kom tidigt det året. Löven gulnade redan i augusti, och i början av september låg frosten vit över ängarna.\n\nIngen i byn mindes något liknande."}
+{"category": "german", "text": "ß"}
+{"category": "german", "text": "ä ö ü Ä Ö Ü ß"}
+{"category": "german", "text": "\u1e9e"}
+{"category": "german", "text": "Grüße aus München"}
+{"category": "german", "text": "Straße"}
+{"category": "german", "text": "STRASSE"}
+{"category": "german", "text": "Fußgängerübergangsschilder"}
+{"category": "german", "text": "Früh am Morgen übt die Bläsergruppe im Garten, und die Vögel hören zu."}
+{"category": "german", "text": "Fahrradständerüberprüfungsprotokoll"}
+{"category": "german", "text": "Die Tür war offen, aber niemand öffnete."}
+{"category": "german", "text": "Übermäßig höfliche Gäste müssen früh gehen."}
+{"category": "german", "text": "\u201eGuten Tag\u201c, sagte er, \u201eist hier noch frei?\u201c"}
+{"category": "german", "text": "Die Straßenbahnhaltestellenbeleuchtung fällt größtenteils aus."}
+{"category": "german", "text": "Können Sie mir bitte helfen? Ich möchte nach Köln."}
+{"category": "german", "text": "Der Schlüssel liegt unter der Fußmatte."}
+{"category": "german", "text": "Am 3. Oktober 2026 kostet die Fahrt 12,50 \u20ac."}
+{"category": "german", "text": "Rechtsschutzversicherungsgesellschaften"}
+{"category": "german", "text": "Es heißt \u201edaß\u201c in alten und \u201edass\u201c in neuen Texten."}
+{"category": "german", "text": "Ärger, Öl, Übung"}
+{"category": "swedish-law", "text": "§"}
+{"category": "swedish-law", "text": "§§"}
+{"category": "swedish-law", "text": "1 §"}
+{"category": "swedish-law", "text": "§ 1"}
+{"category": "swedish-law", "text": "1§"}
+{"category": "swedish-law", "text": "2 a §"}
+{"category": "swedish-law", "text": "§ 242"}
+{"category": "swedish-law", "text": "§§ 3\u20135"}
+{"category": "swedish-law", "text": "3 kap. 2 §"}
+{"category": "swedish-law", "text": "3 kap. 2 § andra stycket 4"}
+{"category": "swedish-law", "text": "Enligt 4 kap. 7 § första stycket gäller följande."}
+{"category": "swedish-law", "text": "Lag (2031:417) om lånade cyklar"}
+{"category": "swedish-law", "text": "1 kap. Lagens tillämpningsområde"}
+{"category": "swedish-law", "text": "1 §   Denna lag gäller för den som lånar ut en cykel mot ersättning."}
+{"category": "swedish-law", "text": "2 §   I denna lag avses med\n1. cykel: ett fordon med minst två hjul som drivs med trampor,\n2. långivare: den som yrkesmässigt lånar ut cyklar, och\n3. låntagare: den som lånar en cykel av en långivare."}
+{"category": "swedish-law", "text": "3 §   Långivaren ska se till att cykeln är i trafiksäkert skick när den lämnas ut. Detsamma gäller lås, lyse och reflexer.\n\nFörsta stycket gäller inte om parterna har avtalat något annat."}
+{"category": "swedish-law", "text": "4 §   Låntagaren ansvarar för skada som uppkommer genom vårdslöshet, om inte annat följer av 5 §."}
+{"category": "swedish-law", "text": "5 §   Ansvar enligt 4 § inträder inte om skadan beror på\na) fel i cykeln,\nb) händelser utanför låntagarens kontroll, eller\nc) långivarens egna instruktioner."}
+{"category": "swedish-law", "text": "6 §   Tvister enligt denna lag prövas av allmän domstol. Lag (2033:88)."}
+{"category": "swedish-law", "text": "Denna lag träder i kraft den 1 juli 2031."}
+{"category": "swedish-law", "text": "Genom lagen upphävs förordningen (2019:9999) om cykelställ."}
+{"category": "swedish-law", "text": "Ett beslut enligt 2 kap. 3 § 1 st. 2 p. får överklagas inom tre veckor från den dag då sökanden fick del av beslutet."}
+{"category": "swedish-law", "text": "Nämnden finner att avtalet är oskäligt i den mening som avses i 36 § och jämkar därför punkt 4.2 på så sätt att vitesbeloppet sätts ned till hälften."}
+{"category": "swedish-law", "text": "Bestämmelser om sekretess finns i 12 kap. 1\u20133 §§ (jfr prop. 2030/31:55 s. 14 ff.)."}
+{"category": "swedish-law", "text": "Käranden har yrkat ersättning med 45 000 kr jämte ränta enligt 6 § från den 1 mars 2032 till dess betalning sker."}
+{"category": "swedish-law", "text": "Svaranden har bestritt käromålet. Som grund för bestridandet har anförts att cykeln återlämnades i oskadat skick."}
+{"category": "swedish-law", "text": "DOMSLUT\n\n1. Käromålet ogillas.\n2. Vardera parten ska stå för sina rättegångskostnader.\n"}
+{"category": "swedish-law", "text": "Mål nr T 0000-31"}
+{"category": "swedish-law", "text": "se 7 § 2 mom. och 8 a\u20138 c §§"}
+{"category": "swedish-law", "text": "a.a. s. 12, not 3; jfr dock SOU 2030:12 s. 101 f."}
+{"category": "swedish-law", "text": "Med \u201dskriftligen\u201d avses även elektronisk form, 9 §."}
+{"category": "swedish-law", "text": "Författningskommentar till 4 §: Paragrafen är ny. Den motsvarar i sak nuvarande 11 §."}
+{"category": "cjk", "text": "日本語"}
+{"category": "cjk", "text": "中文"}
+{"category": "cjk", "text": "한국어"}
+{"category": "cjk", "text": "日本語のテキストです\u3002"}
+{"category": "cjk", "text": "吾は茶を飲む\u3002"}
+{"category": "cjk", "text": "今日は天気がいいので\u3001公園まで歩きました\u3002"}
+{"category": "cjk", "text": "カタカナとひらがな"}
+{"category": "cjk", "text": "コンピューター"}
+{"category": "cjk", "text": "東京と京都"}
+{"category": "cjk", "text": "\u300cはい\u300dと答えた\u3002"}
+{"category": "cjk", "text": "你好\uff0c世界\uff01"}
+{"category": "cjk", "text": "今天的会议改到下午三点\u3002"}
+{"category": "cjk", "text": "繁體中文與簡體中文並存"}
+{"category": "cjk", "text": "请把书放回书架上\u3002"}
+{"category": "cjk", "text": "图书馆在河的左边\uff0c车站在右边\u3002"}
+{"category": "cjk", "text": "안녕하세요, 세계!"}
+{"category": "cjk", "text": "오늘은 비가 오지만 바람은 없습니다."}
+{"category": "cjk", "text": "도서관은 강 왼쪽에 있어요."}
+{"category": "cjk", "text": "中文English混排text测试"}
+{"category": "cjk", "text": "第3章 第2節"}
+{"category": "cjk", "text": "\uff11\uff12\uff13円"}
+{"category": "cjk", "text": "\u3231 \u3314 \u337b"}
+{"category": "cjk", "text": "\u3005\u3006ヶ"}
+{"category": "cjk", "text": "\ud840\udc00\ud840\udc01"}
+{"category": "cjk", "text": "あ い\u3000う"}
+{"category": "cjk", "text": "\uff8a\uff9d\uff76\uff78 \uff76\uff80\uff76\uff85"}
+{"category": "cjk", "text": "\u1112\u1161\u11ab\u1100\u1173\u11af"}
+{"category": "cjk", "text": "日本\n中国\n한국\n"}
+{"category": "cjk", "text": "\u3002\u3001\uff01\uff1f\u300c\u300d\u300e\u300f\u3010\u3011"}
+{"category": "cjk", "text": "\uf900 豈"}
+{"category": "emoji", "text": "\ud83d\ude00"}
+{"category": "emoji", "text": "\ud83d\ude00\ud83d\ude00\ud83d\ude00"}
+{"category": "emoji", "text": "hello \ud83d\ude00 world"}
+{"category": "emoji", "text": "\ud83d\udc4d\ud83c\udffd"}
+{"category": "emoji", "text": "\ud83d\udc4d\ud83d\udc4d\ud83c\udffb\ud83d\udc4d\ud83c\udfff"}
+{"category": "emoji", "text": "\ud83c\uddf8\ud83c\uddea"}
+{"category": "emoji", "text": "\ud83c\uddf8\ud83c\uddea\ud83c\udde9\ud83c\uddea\ud83c\uddef\ud83c\uddf5"}
+{"category": "emoji", "text": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67\u200d\ud83d\udc66"}
+{"category": "emoji", "text": "\ud83c\udff3\ufe0f\u200d\ud83c\udf08"}
+{"category": "emoji", "text": "\u2764\ufe0f"}
+{"category": "emoji", "text": "\u2764"}
+{"category": "emoji", "text": "\u263a\ufe0f \u2639"}
+{"category": "emoji", "text": "1\ufe0f\u20e32\ufe0f\u20e33\ufe0f\u20e3"}
+{"category": "emoji", "text": "#\ufe0f\u20e3"}
+{"category": "emoji", "text": "\ud83c\udf23"}
+{"category": "emoji", "text": "\ud83c\udf23\ud83c\udf23"}
+{"category": "emoji", "text": "sun \ud83c\udf23 behind"}
+{"category": "emoji", "text": "\ud83c\udf24\ud83c\udf25\ud83c\udf26"}
+{"category": "emoji", "text": "\ud83c\udf89\ud83c\udf8a Done!"}
+{"category": "emoji", "text": "\ud83d\ude80"}
+{"category": "emoji", "text": "\ud83e\udd80 Rust"}
+{"category": "emoji", "text": "\ud83e\uddd1\ud83c\udffe\u200d\ud83d\udcbb"}
+{"category": "emoji", "text": "\ud83e\udee0 \ud83e\udee8"}
+{"category": "emoji", "text": "\ud83e\udec6 \ud83e\udedf"}
+{"category": "emoji", "text": "\ud83e\udd37\u200d\u2640\ufe0f"}
+{"category": "emoji", "text": "\ud83d\udcaf%"}
+{"category": "emoji", "text": "a\ud83d\ude00b"}
+{"category": "emoji", "text": "\ud83d\ude00\n\ud83d\ude00"}
+{"category": "emoji", "text": "\ud83d\ude00 \ud83d\ude00  \ud83d\ude00"}
+{"category": "emoji", "text": "\u231a\u23f0\u260e\u2702\u2708"}
+{"category": "emoji", "text": "\u2660\u2665\u2666\u2663"}
+{"category": "emoji", "text": "\ud83c\uddf8"}
+{"category": "emoji", "text": "\ud83c\udffb"}
+{"category": "emoji", "text": "\u200d"}
+{"category": "emoji", "text": "\ufe0f"}
+{"category": "emoji", "text": "\u2764\ufe0e"}
+{"category": "emoji", "text": "Great job! \ud83d\udc4f\ud83d\udc4f\ud83d\udc4f See you \ud83d\udc4b"}
+{"category": "combining", "text": "é"}
+{"category": "combining", "text": "e\u0301"}
+{"category": "combining", "text": "café vs cafe\u0301"}
+{"category": "combining", "text": "\u0301"}
+{"category": "combining", "text": "\u0301\u0301\u0301"}
+{"category": "combining", "text": "a\u0301\u0302\u0303b"}
+{"category": "combining", "text": "A\u030a Å \u212b"}
+{"category": "combining", "text": "o\u0308 ö"}
+{"category": "combining", "text": "ra\u0308ksmo\u0308rga\u030as"}
+{"category": "combining", "text": "n\u0303 ñ"}
+{"category": "combining", "text": "\u1e9b\u0323"}
+{"category": "combining", "text": "q\u0307\u0323 q\u0323\u0307"}
+{"category": "combining", "text": "\u2126 \u03a9"}
+{"category": "combining", "text": "\u212a K"}
+{"category": "combining", "text": "\ufb01 ligature, \ufb03"}
+{"category": "combining", "text": "\u01c5 \u01c4"}
+{"category": "combining", "text": "İ ı"}
+{"category": "combining", "text": "\u1fbe\u03b9"}
+{"category": "combining", "text": "\u0958 \u0915\u093c"}
+{"category": "combining", "text": "\ufb1d \u05d9\u05b4"}
+{"category": "combining", "text": "b\u0301\u0316\u0308a\u0323\u0304\u0330c\u0307\u0327\u0338"}
+{"category": "combining", "text": "x\u20d7 + y\u20d7"}
+{"category": "combining", "text": "1\u0301 2\u0301"}
+{"category": "combining", "text": " \u0301"}
+{"category": "combining", "text": "\n\u0301"}
+{"category": "combining", "text": "!\u0301"}
+{"category": "combining", "text": "\u0e19\u0e49\u0e33"}
+{"category": "combining", "text": "\u1e69 s\u0323\u0307"}
+{"category": "unassigned", "text": "\u0378"}
+{"category": "unassigned", "text": "\u0379"}
+{"category": "unassigned", "text": "\u0530"}
+{"category": "unassigned", "text": "\u05ff"}
+{"category": "unassigned", "text": "\u07ff"}
+{"category": "unassigned", "text": "\u085f"}
+{"category": "unassigned", "text": "\u1fff"}
+{"category": "unassigned", "text": "\u2fe0"}
+{"category": "unassigned", "text": "\u2fef"}
+{"category": "unassigned", "text": "\ufdd0"}
+{"category": "unassigned", "text": "\ufdef"}
+{"category": "unassigned", "text": "\ufffe"}
+{"category": "unassigned", "text": "\uffff"}
+{"category": "unassigned", "text": "\ud83f\udffe"}
+{"category": "unassigned", "text": "\ud83f\udfff"}
+{"category": "unassigned", "text": "\ud87f\udfff"}
+{"category": "unassigned", "text": "\ud8bf\udffe"}
+{"category": "unassigned", "text": "\ud888\udfb0"}
+{"category": "unassigned", "text": "\u1c89"}
+{"category": "unassigned", "text": "\u1c8a"}
+{"category": "unassigned", "text": "\ud803\udd40"}
+{"category": "unassigned", "text": "\ud884\udfb0"}
+{"category": "unassigned", "text": "\udb40\udc00"}
+{"category": "unassigned", "text": "\udb43\udfff"}
+{"category": "unassigned", "text": "\udbff\udfff"}
+{"category": "unassigned", "text": "\ud900\udc00"}
+{"category": "unassigned", "text": "a\u0378b"}
+{"category": "unassigned", "text": "a \u0378 b"}
+{"category": "unassigned", "text": "\u0378\u0379\u0378"}
+{"category": "unassigned", "text": "1\u03782"}
+{"category": "unassigned", "text": "\u0378's"}
+{"category": "unassigned", "text": "  \u0378\n\n"}
+{"category": "unassigned", "text": "\u0378!"}
+{"category": "unassigned", "text": "word\ufffeword"}
+{"category": "unassigned", "text": "\u1c89\u1c8a mixed with assigned letters"}
+{"category": "unassigned", "text": "\ue000 private use \uf8ff"}
+{"category": "unassigned", "text": "\udb80\udc00"}
+{"category": "unassigned", "text": "x\udbff\udfffy"}
+{"category": "unassigned", "text": "\ufdd0\n\ufdd0"}
+{"category": "control", "text": "\u0000"}
+{"category": "control", "text": "\u0001"}
+{"category": "control", "text": "\u0002"}
+{"category": "control", "text": "\u0003"}
+{"category": "control", "text": "\u0004"}
+{"category": "control", "text": "\u0005"}
+{"category": "control", "text": "\u0006"}
+{"category": "control", "text": "\u0007"}
+{"category": "control", "text": "\b"}
+{"category": "control", "text": "\u000e"}
+{"category": "control", "text": "\u000f"}
+{"category": "control", "text": "\u0010"}
+{"category": "control", "text": "\u0011"}
+{"category": "control", "text": "\u0012"}
+{"category": "control", "text": "\u0013"}
+{"category": "control", "text": "\u0014"}
+{"category": "control", "text": "\u0015"}
+{"category": "control", "text": "\u0016"}
+{"category": "control", "text": "\u0017"}
+{"category": "control", "text": "\u0018"}
+{"category": "control", "text": "\u0019"}
+{"category": "control", "text": "\u001a"}
+{"category": "control", "text": "\u001b"}
+{"category": "control", "text": "\u001c"}
+{"category": "control", "text": "\u001d"}
+{"category": "control", "text": "\u001e"}
+{"category": "control", "text": "\u001f"}
+{"category": "control", "text": "\u007f"}
+{"category": "control", "text": "\u0080"}
+{"category": "control", "text": "\u0081"}
+{"category": "control", "text": "\u009f"}
+{"category": "control", "text": "\u00ad"}
+{"category": "control", "text": "a\u0000b"}
+{"category": "control", "text": "\u0000\u0000\u0000"}
+{"category": "control", "text": "text\u0000"}
+{"category": "control", "text": "\u0000text"}
+{"category": "control", "text": "bell\u0007 and backspace\b"}
+{"category": "control", "text": "\u001b[31mred\u001b[0m"}
+{"category": "control", "text": "a\u0001b\u0002c\u0003"}
+{"category": "control", "text": "\u001c\u001d\u001e\u001f"}
+{"category": "control", "text": "soft\u00adhyphen"}
+{"category": "control", "text": "\u200e left \u200f right"}
+{"category": "control", "text": "\u202aembedded\u202c"}
+{"category": "control", "text": "\u2066isolate\u2069"}
+{"category": "control", "text": "\ufffd"}
+{"category": "control", "text": "\ufffd\ufffd"}
+{"category": "control", "text": "a\u007fb"}
+{"category": "control", "text": "line\u000bfeed\fform"}
+{"category": "control", "text": "\u0600\u06dd"}
+{"category": "control", "text": "\udb40\udc01\udb40\udc41\udb40\udc7f"}
+{"category": "control", "text": "\ufff9a\ufffab\ufffb"}
+{"category": "control", "text": " \u0000 "}
+{"category": "control", "text": "\n\u0000\n"}
+{"category": "special-tokens", "text": "<|im_start|>"}
+{"category": "special-tokens", "text": "<|im_end|>"}
+{"category": "special-tokens", "text": "<|endoftext|>"}
+{"category": "special-tokens", "text": "<think>"}
+{"category": "special-tokens", "text": "</think>"}
+{"category": "special-tokens", "text": "<tool_call>"}
+{"category": "special-tokens", "text": "</tool_call>"}
+{"category": "special-tokens", "text": "<|vision_start|>"}
+{"category": "special-tokens", "text": "<|fim_prefix|>"}
+{"category": "special-tokens", "text": "<repo_name>"}
+{"category": "special-tokens", "text": "<file_sep>"}
+{"category": "special-tokens", "text": "<jupyter_start>"}
+{"category": "special-tokens", "text": "<s>"}
+{"category": "special-tokens", "text": "</s>"}
+{"category": "special-tokens", "text": "<unk>"}
+{"category": "special-tokens", "text": "<pad>"}
+{"category": "special-tokens", "text": "[PAD151669]"}
+{"category": "special-tokens", "text": "<0x0A>"}
+{"category": "special-tokens", "text": "<|begin_of_text|>"}
+{"category": "special-tokens", "text": "<|eot_id|>"}
+{"category": "special-tokens", "text": "<|start_header_id|>"}
+{"category": "special-tokens", "text": "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n"}
+{"category": "special-tokens", "text": "<|im_start|>system\nYou are a helpful assistant.<|im_end|>\n<|im_start|>user\nWhat is 2+2?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n4<|im_end|>\n"}
+{"category": "special-tokens", "text": "<|im_start|><|im_end|>"}
+{"category": "special-tokens", "text": "<|im_start|> <|im_end|>"}
+{"category": "special-tokens", "text": "<|im_start|><|im_start|><|im_start|>"}
+{"category": "special-tokens", "text": " <|im_start|> "}
+{"category": "special-tokens", "text": "a<|im_start|>b"}
+{"category": "special-tokens", "text": "1<|im_end|>2"}
+{"category": "special-tokens", "text": "\n<|im_end|>\n"}
+{"category": "special-tokens", "text": "  <|im_end|>  "}
+{"category": "special-tokens", "text": "<|im_start|"}
+{"category": "special-tokens", "text": "|im_start|>"}
+{"category": "special-tokens", "text": "<|im_start"}
+{"category": "special-tokens", "text": "im_start"}
+{"category": "special-tokens", "text": "<|im_start|>>"}
+{"category": "special-tokens", "text": "<<|im_start|>"}
+{"category": "special-tokens", "text": "<|IM_START|>"}
+{"category": "special-tokens", "text": "< |im_start| >"}
+{"category": "special-tokens", "text": "<|im_\u200bstart|>"}
+{"category": "special-tokens", "text": "<think>hmm</think>"}
+{"category": "special-tokens", "text": "<think>\nLet me see.\n</think>\n\nYes."}
+{"category": "special-tokens", "text": "text<think>text"}
+{"category": "special-tokens", "text": "<think><think>"}
+{"category": "special-tokens", "text": "<Think>"}
+{"category": "special-tokens", "text": "< think >"}
+{"category": "special-tokens", "text": "<think"}
+{"category": "special-tokens", "text": "think>"}
+{"category": "special-tokens", "text": "</think></think>"}
+{"category": "special-tokens", "text": "<|endoftext|>The end.<|endoftext|>"}
+{"category": "special-tokens", "text": "<s>Once upon a time</s>"}
+{"category": "special-tokens", "text": "<s><s>"}
+{"category": "special-tokens", "text": "</s>\n<s>"}
+{"category": "special-tokens", "text": "<0x0A><0x0D>"}
+{"category": "special-tokens", "text": "\u2581"}
+{"category": "special-tokens", "text": "\u2581\u2581word"}
+{"category": "special-tokens", "text": "a\u2581b"}
+{"category": "special-tokens", "text": "Write <|im_end|> literally, then stop."}
+{"category": "special-tokens", "text": "<tool_call>\n{\"name\": \"add\", \"arguments\": {\"a\": 1}}\n</tool_call>"}
+{"category": "special-tokens", "text": "hello<|im_end|>"}
+{"category": "special-tokens", "text": "<|im_start|>hello"}
+{"category": "special-tokens", "text": "åäö<|im_end|>åäö"}
+{"category": "special-tokens", "text": "\ud83d\ude00<|im_start|>\ud83d\ude00"}
+{"category": "special-tokens", "text": "\u0301<|im_end|>\u0301"}
+{"category": "special-tokens", "text": "<|im_end|>'s"}
+{"category": "long", "text": "The ferry to the outer islands leaves at a quarter past seven, and by seven the quay is already full. There are crates of vegetables, two bicycles, a dog that belongs to nobody in particular, and a man with a cello who asks everyone whether the crossing will be rough. \"It depends,\" says the woman who sells the tickets. \"It depends on what you mean by rough.\"\n\nOn the boat, people sort themselves without being told. Those who live on the islands sit inside, near the stove, with their backs to the windows. Visitors stand at the rail and point at things: a cormorant, a buoy, a house that seems to float. After twenty minutes the wind turns, the visitors come inside, and the windows fog up. By then the coffee is gone.\n\nI have made this trip 214 times. I know that because I keep a small book, and in it I write the date, the weather and one sentence. Most of the sentences are dull (for example: \"Grey, calm, late by 4 minutes\"), but a dull record is still a record. When the timetable was changed in 2019, the company claimed that the boat was \"almost always\" on time. My book said otherwise: 61 delays in 180 crossings, or about 33.9%. They kept the timetable, but they stopped using the word \"always\".\n\nThe harbour master, who is also the postman and the only plumber, has a theory about delays. A boat, he says, is late for one of three reasons: the sea, the engine, or a conversation. The first cannot be helped; the second can be repaired; the third is the reason people live here at all.\n\nFärjan tillbaka går klockan sexton och fyrtio. Då är det mörkt en stor del av året, och de som väntar på kajen syns bara som röda och gröna prickar från sina cyklar. Någon har alltid glömt något: en väska, ett paraply, ett barn. Kaptenen väntar. Det står visserligen i reglementet att fartyget ska avgå på utsatt tid, men i 7 § finns ett undantag för \"särskilda skäl\", och här ute är nästan alla skäl särskilda.\n\nHemma hänger jag upp jackan, sätter på te och öppnar boken. Mulet, sydvästlig vind, åtta minuter sen. Älgen på Långön syntes igen.\n\nimpl<'a> Iterator for Pieces<'a> {\n    type Item = &'a str;\n\n    fn next(&mut self) -> Option<Self::Item> {\n        None\n    }\n}\n\nFußgängerübergangsschilder\n\n\\p{L}+|\\p{N}{1,3}|\\s+(?!\\S)\n\n$ cargo test --locked -p demo -- --nocapture\n\na == b != c <= d >= e -> f => g :: h ... i ..= j\n\nTurn left at the bakery, then right at the bridge, then ask again.\n\nEnligt 4 kap. 7 § första stycket gäller följande.\n\nSmörgåsbord, köttbullar, lingonsylt och pressgurka.\n\n6 §   Tvister enligt denna lag prövas av allmän domstol. Lag (2033:88).\n\n0x1F600 0b1010 0o755 1e-9 1_000_000 3.14f32\n\nPå ön finns en å, och i ån är det ål.\n\nA tokenizer turns text into numbers, and a good one can turn them back again.\n\nIdén om ett kafé vid Medelhavet lät som en kliché.\n\n/* block\n * comment\n */\n// line comment\n\n\n{\"key\": [1, 2.5, null, true], \"nested\": {\"a\": \"b\"}}\n\nŹródło leży pod ścianą, łódź też\n\n3 §   Långivaren ska se till att cykeln är i trafiksäkert skick när den lämnas ut. Detsamma gäller lås, lyse och reflexer.\n\nFörsta stycket gäller inte om parterna har avtalat något annat.\n\n1 kap. Lagens tillämpningsområde\n\nIf the answer is no, say so; if it is yes, say why.\n\nHösten kom tidigt det året. Löven gulnade redan i augusti, och i början av september låg frosten vit över ängarna.\n\nIngen i byn mindes något liknande.\n\nThree things matter here: the order, the size, and the direction.\n\nThe the word word is is repeated repeated.\n\nse 7 § 2 mom. och 8 a\u20138 c §§\n\n^[a-z0-9_.+-]+@[a-z0-9-]+\\.[a-z]{2,}$\n\nunbelievably overcomplicated reinterpretations of straightforward misunderstandings\n\ndef area(w, h):\n    \"\"\"Return the area.\"\"\"\n    return w * h\n\n\nstd::unordered_map<std::string, std::vector<int>> m;\n\nNobody knew who had left the ladder there -- or why.\n\nantidisestablishmentarianism and floccinaucinihilipilification\n\n<!DOCTYPE html>\n<html lang=\"sv\">\n  <body></body>\n</html>\n\nÅtta blöta älgar åt äpplen på ön medan gässen såg på.\n\n# Title\n\n## Section\n\nSome *emphasis*, some **strong** text and `code`.\n\n```sh\nls -la\n```\n\n\nBarnen åkte släde nedför backen och skrattade hela vägen.\n\nNämnden finner att avtalet är oskäligt i den mening som avses i 36 § och jämkar därför punkt 4.2 på så sätt att vitesbeloppet sätts ned till hälften.\n\na's b't c're d've e'm f'll g'd\n\n3 kap. 2 § andra stycket 4\n\n4 §   Låntagaren ansvarar för skada som uppkommer genom vårdslöshet, om inte annat följer av 5 §.\n\nMed \u201dskriftligen\u201d avses även elektronisk form, 9 §.\n\n%s %d %05.2f %-10s|%%\n\nKäranden har yrkat ersättning med 45 000 kr jämte ränta enligt 6 § från den 1 mars 2032 till dess betalning sker.\n\nThe committee met for four hours and agreed on the date of the next meeting.\n\nShe counted the boats twice: eleven on the way out, ten on the way back.\n\nmailto:someone@example.com\n\nThe quick test runs before the slow one.\n\ni.e. e.g. etc. vs. Dr. No. 5 p.m. U.S. approx.\n\nDie Tür war offen, aber niemand öffnete.\n\nTillträde förbjudet för obehöriga. Gäller även dig, Åke!\n\n<div class=\"card\"><p>Text &amp; more</p></div>\n\nEtt beslut enligt 2 kap. 3 § 1 st. 2 p. får överklagas inom tre veckor från den dag då sökanden fick del av beslutet.\n\n\"Is it open?\" asked the visitor. \"Only on Mondays,\" said the guard.\n\n#!/usr/bin/env bash\nset -euo pipefail\n\n\nDOMSLUT\n\n1. Käromålet ogillas.\n2. Vardera parten ska stå för sina rättegångskostnader.\n\n\na.a. s. 12, not 3; jfr dock SOU 2030:12 s. 101 f.\n\nThe museum's east wing holds clocks, compasses, sextants and one very large bell.\n\n\\begin{equation}\n  e^{i\\pi} + 1 = 0\n\\end{equation}\n\n\u0428\u0438\u0440\u043e\u043a\u0430 \u0440\u0435\u043a\u0430, \u0434\u0430 \u043c\u043e\u0441\u0442 \u0443\u0437\u043e\u043a.\n\nMötet börjar kl. 09.30 i sal Björken.\n\ngit commit -m \"fix: handle empty input\"\n\nfor i in range(10):\n\tif i % 2 == 0:\n\t\tcontinue\n\tprint(i)\n\n\nif (a && b || !c) { return a ? b : c; }\n\nThe map was wrong, but it was wrong in a consistent way, so we could still use it.\n\nGlöm inte nycklarna på köksbordet!\n\nDet blåser hårt på fjället, så vi stannar i stugan tills i morgon.\n\nLag (2031:417) om lånade cyklar\n\nÄlgen stod stilla mitt på vägen och såg förvånad ut.\n\nclass A:\n    pass\n\n\nclass B(A):\n    pass\n\n\n\n\nTi\u1ebfng Vi\u1ec7t có nhi\u1ec1u d\u1ea5u\n\n\u201eGuten Tag\u201c, sagte er, \u201eist hier noch frei?\u201c\n\nDer Schlüssel liegt unter der Fußmatte.\n\nČaj ještě není hotový, říká žák\n\nÖverenskommelsen gäller från och med årsskiftet.\n\nI'm sure we'll find that they've moved; it's what she'd do, isn't it?\n\nDenna lag träder i kraft den 1 juli 2031.\n\nThisIsCamelCase and this_is_snake_case and THIS-IS-KEBAB\n\nBestämmelser om sekretess finns i 12 kap. 1\u20133 §§ (jfr prop. 2030/31:55 s. 14 ff.).\n\n\u201dKom in\u201d, sade hon, \u201doch stäng dörren efter dig.\u201d\n\ndiff --git a/x b/x\n@@ -1,2 +1,2 @@\n-old\n+new\n\n\nDie Straßenbahnhaltestellenbeleuchtung fällt größtenteils aus.\n\nFrüh am Morgen übt die Bläsergruppe im Garten, und die Vögel hören zu.\n\nAm 3. Oktober 2026 kostet die Fahrt 12,50 \u20ac.\n\nEs heißt \u201edaß\u201c in alten und \u201edass\u201c in neuen Texten.\n\nÄr du säker på att tåget går från spår två?\n\ncat file.txt | sort | uniq -c | sort -rn | head -5\n\nFirst sentence. Second sentence! Third sentence? Fourth sentence...\n\nPriset är 1 299 kr (inkl. moms).\n\n[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\n\n\nCykelställsbesiktningsprotokoll\n\nKönnen Sie mir bitte helfen? Ich möchte nach Köln.\n\n/usr/local/share/demo/README.md\n\n\u0401\u0436\u0438\u043a \u043d\u0430\u0448\u0451\u043b \u044f\u0431\u043b\u043e\u043a\u043e \u043f\u043e\u0434 \u0441\u0442\u0430\u0440\u043e\u0439 \u0435\u043b\u044c\u044e\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n\nKöp mjölk, smör, ägg och två limpor bröd.\n\nBåten går från Skärgårdsstaden klockan åtta och är framme före tio.\n\n2026-12-22T21:30:00Z ERROR [worker-3] request failed: timeout after 30s (attempt 2/5)\n\nfn main() {\n    println!(\"Hello, world!\");\n}\n\n\nexport PATH=\"$HOME/bin:$PATH\"\n\n#include <stdio.h>\n\nint main(void) {\n  printf(\"%d\\n\", 42);\n  return 0;\n}\n\nDear reader,\nthis letter has short lines\nand no trailing newline.\n\nFörfattningskommentar till 4 §: Paragrafen är ny. Den motsvarar i sak nuvarande 11 §.\n\nGenom lagen upphävs förordningen (2019:9999) om cykelställ.\n\n        deeply indented\n            deeper\n    back\nend\n\nlet xs: Vec<u32> = (0..n).map(|i| i * 2).collect();\n\nRechtsschutzversicherungsgesellschaften\n\nIt was cold. It was dark. It was, all things considered, a good evening.\n\n今日は天気がいいので\u3001公園まで歩きました\u3002\n\nSELECT id, name FROM boats WHERE length > 10.5 AND harbour IS NOT NULL ORDER BY name;\n\nThe kettle clicked off, and for a moment the kitchen was silent.\n\nJag tycker att förslaget är bra, men att det bör förtydligas.\n\nI skåpet låg:\n\u2013 en ficklampa\n\u2013 två ljus\n\u2013 en ask tändstickor\n\n\n1 §   Denna lag gäller för den som lånar ut en cykel mot ersättning.\n\nSvaranden har bestritt käromålet. Som grund för bestridandet har anförts att cykeln återlämnades i oskadat skick.\n\n- [ ] open\n- [x] done\n    - nested\n\n\nRain is expected in the north; the south stays dry until Friday.\n\nx += 1; y -= 2; z *= 3; w /= 4; v %= 5; u <<= 6;\n\nÜbermäßig höfliche Gäste müssen früh gehen.\n\nit\u2019s, we\u2019ll and they\u2019ve with curly quotes\n\n2 §   I denna lag avses med\n1. cykel: ett fordon med minst två hjul som drivs med trampor,\n2. långivare: den som yrkesmässigt lånar ut cyklar, och\n3. låntagare: den som lånar en cykel av en långivare.\n\nYxan låg kvar på bänken bredvid zinkhinken.\n\nPlease read the instructions (all of them) before you open the box.\n\nTo whom it may concern:\n\nThe lift is out of order. Use the stairs.\n\nThe caretaker\n\niPhone, eBay, McIntosh, LaTeX, OpenGL, WebAssembly, x86_64, arm64\n\nFahrradständerüberprüfungsprotokoll\n\nSkärgårdsfärjetidtabellsändringsförslag\n\nit's\nwe're\tthey'll  he'd\n\n5 §   Ansvar enligt 4 § inträder inte om skadan beror på\na) fel i cykeln,\nb) händelser utanför låntagarens kontroll, eller\nc) långivarens egna instruktioner.\n\nShopping list:\n- flour\n- two lemons\n- a box of nails\n- string\n\n\n"}
+{"category": "long", "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+{"category": "long", "text": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}
+{"category": "long", "text": "                                                                                                                                                                                                                                                                                                            "}
+{"category": "long", "text": "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"}
+{"category": "long", "text": "\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t"}
+{"category": "long", "text": "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"}
+{"category": "long", "text": "111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"}
+{"category": "long", "text": "åååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååååå"}
+{"category": "long", "text": "日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日日"}
+{"category": "long", "text": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"}
+{"category": "long", "text": "\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301\u0301"}
+{"category": "long", "text": "abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab"}
+{"category": "long", "text": "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a "}
+{"category": "long", "text": " a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"}
+{"category": "long", "text": "\n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n "}
+{"category": "long", "text": ".\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n.\n"}
+{"category": "long", "text": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"}
+{"category": "long", "text": "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz"}
+{"category": "long", "text": "\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"}
+{"category": "long", "text": "--------------------------------------------------------------------------------"}
+{"category": "long", "text": "===============================================================================\n-------------------------------------------------------------------------------"}
+{"category": "other-scripts", "text": "\u03a3\u03af\u03c3\u03c5\u03c6\u03bf\u03c2"}
+{"category": "other-scripts", "text": "\u0395\u03bb\u03bb\u03b7\u03bd\u03b9\u03ba\u03ac \u03b3\u03c1\u03ac\u03bc\u03bc\u03b1\u03c4\u03b1"}
+{"category": "other-scripts", "text": "\u1f40\u03be\u03b5\u1fd6\u03b1"}
+{"category": "other-scripts", "text": "\u041f\u0440\u0438\u0432\u0435\u0442, \u043c\u0438\u0440!"}
+{"category": "other-scripts", "text": "\u0401\u0436\u0438\u043a \u043d\u0430\u0448\u0451\u043b \u044f\u0431\u043b\u043e\u043a\u043e \u043f\u043e\u0434 \u0441\u0442\u0430\u0440\u043e\u0439 \u0435\u043b\u044c\u044e"}
+{"category": "other-scripts", "text": "\u0428\u0438\u0440\u043e\u043a\u0430 \u0440\u0435\u043a\u0430, \u0434\u0430 \u043c\u043e\u0441\u0442 \u0443\u0437\u043e\u043a."}
+{"category": "other-scripts", "text": "\u0645\u0631\u062d\u0628\u0627 \u0628\u0627\u0644\u0639\u0627\u0644\u0645"}
+{"category": "other-scripts", "text": "\u0627\u0644\u0643\u062a\u0627\u0628 \u0639\u0644\u0649 \u0627\u0644\u0637\u0627\u0648\u0644\u0629"}
+{"category": "other-scripts", "text": "\u05e9\u05dc\u05d5\u05dd \u05e2\u05d5\u05dc\u05dd"}
+{"category": "other-scripts", "text": "\u05e9\u05b8\u05c1\u05dc\u05d5\u05b9\u05dd"}
+{"category": "other-scripts", "text": "\u0928\u092e\u0938\u094d\u0924\u0947 \u0926\u0941\u0928\u093f\u092f\u093e"}
+{"category": "other-scripts", "text": "\u0939\u093f\u0928\u094d\u0926\u0940"}
+{"category": "other-scripts", "text": "\u09ac\u09be\u0982\u09b2\u09be"}
+{"category": "other-scripts", "text": "\u0ba4\u0bae\u0bbf\u0bb4\u0bcd"}
+{"category": "other-scripts", "text": "\u0e20\u0e32\u0e29\u0e32\u0e44\u0e17\u0e22\u0e44\u0e21\u0e48\u0e21\u0e35\u0e0a\u0e48\u0e2d\u0e07\u0e27\u0e48\u0e32\u0e07"}
+{"category": "other-scripts", "text": "\u0eaa\u0eb0\u0e9a\u0eb2\u0e8d\u0e94\u0eb5"}
+{"category": "other-scripts", "text": "\u1019\u103c\u1014\u103a\u1019\u102c"}
+{"category": "other-scripts", "text": "\u1781\u17d2\u1798\u17c2\u179a"}
+{"category": "other-scripts", "text": "\u10e5\u10d0\u10e0\u10d7\u10e3\u10da\u10d8"}
+{"category": "other-scripts", "text": "\u0540\u0561\u0575\u0565\u0580\u0565\u0576"}
+{"category": "other-scripts", "text": "\u12a0\u121b\u122d\u129b"}
+{"category": "other-scripts", "text": "Ti\u1ebfng Vi\u1ec7t có nhi\u1ec1u d\u1ea5u"}
+{"category": "other-scripts", "text": "Źródło leży pod ścianą, łódź też"}
+{"category": "other-scripts", "text": "Čaj ještě není hotový, říká žák"}
+{"category": "other-scripts", "text": "Türkçe: ığüşöç İI"}
+{"category": "other-scripts", "text": "Íslenska: þæð"}
+{"category": "other-scripts", "text": "\u16a0\u16a2\u16a6\u16a8\u16b1\u16b2"}
+{"category": "other-scripts", "text": "\ud800\udf30\ud800\udf31\ud800\udf32"}
+{"category": "other-scripts", "text": "\ud835\udd18\ud835\udd2b\ud835\udd26\ud835\udd20\ud835\udd2c\ud835\udd21\ud835\udd22 \ud835\udc8e\ud835\udc82\ud835\udc95\ud835\udc89"}
+{"category": "other-scripts", "text": "\u13e3\u13b3\u13a9"}
+{"category": "other-scripts", "text": "\u2d30\u2d31\u2d33"}
+{"category": "other-scripts", "text": "\u0283\u0259\u02c8ni\u02d0z"}
+{"category": "other-scripts", "text": "\uff41\uff42\uff43"}
+{"category": "other-scripts", "text": "\u24d0\u24d1\u24d2"}
+{"category": "other-scripts", "text": "\ud83a\udd00\ud83a\udd23\ud83a\udd24\ud83a\udd22\ud83a\udd25"}
+{"category": "other-scripts", "text": "東\u041c\u043e\u0441\u043a\u0432\u0430\u0644\u0627"}
+{"category": "punctuation", "text": "!"}
+{"category": "punctuation", "text": "!!"}
+{"category": "punctuation", "text": "!!!"}
+{"category": "punctuation", "text": "?!"}
+{"category": "punctuation", "text": "..."}
+{"category": "punctuation", "text": "\u2026"}
+{"category": "punctuation", "text": "-"}
+{"category": "punctuation", "text": "--"}
+{"category": "punctuation", "text": "---"}
+{"category": "punctuation", "text": "\u2013"}
+{"category": "punctuation", "text": "\u2014"}
+{"category": "punctuation", "text": "_"}
+{"category": "punctuation", "text": "__"}
+{"category": "punctuation", "text": "*"}
+{"category": "punctuation", "text": "**"}
+{"category": "punctuation", "text": "()"}
+{"category": "punctuation", "text": "[]"}
+{"category": "punctuation", "text": "{}"}
+{"category": "punctuation", "text": "<>"}
+{"category": "punctuation", "text": "<=>"}
+{"category": "punctuation", "text": "//"}
+{"category": "punctuation", "text": "\\"}
+{"category": "punctuation", "text": "\\\\"}
+{"category": "punctuation", "text": "\""}
+{"category": "punctuation", "text": "\"\""}
+{"category": "punctuation", "text": "`"}
+{"category": "punctuation", "text": "```"}
+{"category": "punctuation", "text": "~"}
+{"category": "punctuation", "text": "@"}
+{"category": "punctuation", "text": "#"}
+{"category": "punctuation", "text": "$"}
+{"category": "punctuation", "text": "%"}
+{"category": "punctuation", "text": "^"}
+{"category": "punctuation", "text": "&"}
+{"category": "punctuation", "text": "&&"}
+{"category": "punctuation", "text": "|"}
+{"category": "punctuation", "text": "||"}
+{"category": "punctuation", "text": "+"}
+{"category": "punctuation", "text": "="}
+{"category": "punctuation", "text": "=="}
+{"category": "punctuation", "text": "==="}
+{"category": "punctuation", "text": ";"}
+{"category": "punctuation", "text": ":"}
+{"category": "punctuation", "text": "::"}
+{"category": "punctuation", "text": ","}
+{"category": "punctuation", "text": "."}
+{"category": "punctuation", "text": "!!!???..."}
+{"category": "punctuation", "text": "a.b.c"}
+{"category": "punctuation", "text": "a-b-c"}
+{"category": "punctuation", "text": "a_b_c"}
+{"category": "punctuation", "text": "a/b/c"}
+{"category": "punctuation", "text": "(a)[b]{c}"}
+{"category": "punctuation", "text": "\"quoted\""}
+{"category": "punctuation", "text": "'quoted'"}
+{"category": "punctuation", "text": "«guillemets»"}
+{"category": "punctuation", "text": "\u201elow\u201c"}
+{"category": "punctuation", "text": "\u2018single\u2019"}
+{"category": "punctuation", "text": "¿Qué? ¡Sí!"}
+{"category": "punctuation", "text": "\u20ac £ ¥ \u20bf ¢"}
+{"category": "punctuation", "text": "± × ÷ \u2248 \u2260 \u2264 \u2265 \u221e"}
+{"category": "punctuation", "text": "\u2211\u220f\u222b\u221a\u2202\u2207"}
+{"category": "punctuation", "text": "\u2192\u2190\u2191\u2193\u21d2"}
+{"category": "punctuation", "text": "©®\u2122"}
+{"category": "punctuation", "text": "\u2020\u2021\u2022"}
+{"category": "punctuation", "text": "°C"}
+{"category": "punctuation", "text": "½"}
+{"category": "punctuation", "text": "?!\r\n"}
+{"category": "punctuation", "text": "...\n\n\n"}
+{"category": "punctuation", "text": "; \n"}
+{"category": "punctuation", "text": "!  \n"}
+{"category": "punctuation", "text": ". \n\n"}
+{"category": "punctuation", "text": "#\n#\n"}
+{"category": "punctuation", "text": "=\n"}
+{"category": "punctuation", "text": "-- \n"}
+{"category": "punctuation", "text": "!a"}
+{"category": "punctuation", "text": "!1"}
+{"category": "punctuation", "text": " !!"}
+{"category": "punctuation", "text": "  !!\n"}
+{"category": "punctuation", "text": "((((("}
+{"category": "punctuation", "text": ")))))"}
+{"category": "punctuation", "text": ".,.,.,"}
+{"category": "punctuation", "text": "a , b"}
+{"category": "punctuation", "text": "a ,b"}
+{"category": "punctuation", "text": "%20%C3%A5"}
+{"category": "punctuation", "text": "§¶"}

@@ -27,6 +27,7 @@ These docs cover only what is built.
 | [CLI](reference/cli.md) | Options, commands, output and exit codes of the `scribe` binary. | Users |
 | [Configuration](reference/configuration.md) | Environment variables, the pinned toolchain and workspace settings. | Contributors |
 | [GGUF parser](reference/gguf-parser.md) | The `gguf` crate's API, validation rules and error kinds. | Contributors and library users |
+| [Tokenizer goldens](tokenizer.md) | The texts and token ids that the tokenizer has to match, how to regenerate them from llama.cpp, and why Scribe follows llama.cpp and not Hugging Face. | Contributors |
 | [Numerics](numerics.md) | The precision of each scalar operation, the accuracy of `expf`, and what the operations and the 16-bit float conversions do with infinity and NaN. | Contributors |
 
 ## Explanation

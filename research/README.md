@@ -94,6 +94,19 @@ Limits of that evidence:
 - Hugging Face `tokenizers` differs from llama.cpp on Qwen vocabularies (NFC normalisation), so
   llama.cpp is the oracle, not HF.
 - SmolLM2's `smollm` pre-tokenizer is not covered.
+- The port takes token types as the file stores them. llama.cpp's loader changes some: Qwen3's
+  `</s>` is stored as a normal token and becomes a control token, so the port alone does not
+  recognise it as special.
+- The port reads character classes from Python's `unicodedata`, whose Unicode version depends on
+  the Python version. llama.cpp's table is Unicode 15.1.0.
+
+The committed goldens in [`tests/golden/tokenizer/`](../tests/golden/tokenizer) come from the pinned
+llama.cpp, not from this port ([how](../docs/tokenizer.md)). They cover `smollm`.
+[`tools/tokenizer/diagnose.py`](../tools/tokenizer/diagnose.py) compares the port with the Qwen3
+goldens, with llama.cpp's character table and the changed type of `</s>`: all 1,872 results and all
+1,016 blocks of the code-point sweep match. That run covers `qwen2` only. It says nothing about
+`smollm`, `qwen35`, `llama3` or `Spm`, and it cannot tell the presets apart where the first limit
+above applies.
 
 To rerun: `pip install llama-cpp-python`, then
 `python3 tools/check_oracle.py --gguf models/Qwen3-0.6B-Q8_0.gguf --pre qwen2`.

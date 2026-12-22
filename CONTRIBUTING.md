@@ -23,7 +23,8 @@ cargo build --locked --workspace
 [`rust-toolchain.toml`](rust-toolchain.toml) (Rust 1.99.1 with `rustfmt` and
 `clippy`). `gguf` depends on `kernels` and on `mapfile`, and `mapfile`
 depends on `memmap2`. The first build downloads `memmap2` and `libc`.
-The tests of `scribe info` also need `python3`, without packages.
+The tests of `scribe info` and of the [tokenizer goldens](docs/tokenizer.md)
+also need `python3`, without packages.
 [Getting started](docs/getting-started.md) walks through each step with the
 expected output.
 
