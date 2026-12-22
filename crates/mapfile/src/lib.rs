@@ -19,11 +19,12 @@ use memmap2::{Advice, Mmap, MmapOptions};
 ///
 /// # File contract
 ///
-/// The bytes are only sound while nothing truncates or writes the file. A
-/// fault on a page cut off by truncation delivers `SIGBUS` and kills the
-/// process. A write, by this process or another, changes bytes behind a live
-/// `&[u8]`, which is undefined behaviour. `MAP_PRIVATE` with `PROT_READ`
-/// does not take a private copy.
+/// The bytes are only sound while nothing truncates or writes the file. The
+/// result of truncation depends on the platform. `SIGBUS` on a later access,
+/// which kills the process, is one possible result, so do not rely on a crash
+/// to reveal a truncated file. A write, by this process or another, changes
+/// bytes behind a live `&[u8]`, which is undefined behaviour. `MAP_PRIVATE`
+/// with `PROT_READ` does not take a private copy.
 ///
 /// [`open`](Self::open) is a safe function all the same. The obligation is on
 /// whoever controls the file system, and no code at a call site can check or

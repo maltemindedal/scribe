@@ -134,13 +134,17 @@ labels:
 | Label | Meaning |
 | --- | --- |
 | `ready-for-agent` | Fully specified and ready to pick up. |
-| `needs-human` | Needs the maintainer: hardware, files or a decision. |
-| `M0` to `M9` | Milestone. |
-| `stretch` | Planned for after M9. |
-| `tracking` | Tracking issue, such as the roadmap. |
+| `ready-for-human` | Needs a person to implement it. |
+| `needs-decision` | Needs a maintainer decision before work can start. |
+| `blocked` | Waits for another issue or an external dependency. |
+| `needs-triage` | The maintainer has not evaluated it yet. |
+| `needs-info` | Waits for more information from the reporter. |
+| `priority: high`, `priority: medium`, `priority: low` | How soon to do it. |
+| `wontfix` | Will not be worked on. |
 
-_As of 2026-10; source of truth: the label list in
-[issue #1](https://github.com/maltemindedal/scribe/issues/1)._
+_As of 2026-12; source of truth: the repository's
+[label list](https://github.com/maltemindedal/scribe/labels). Milestones are
+GitHub milestones, not labels._
 
 Pull requests follow the
 [pull request template](.github/pull_request_template.md): say what changed

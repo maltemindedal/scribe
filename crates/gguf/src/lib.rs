@@ -5,16 +5,19 @@
 //!
 //! [`Gguf::parse`] reads a GGUF v2/v3 header, metadata and tensor-info table
 //! from any byte slice, treating the input as hostile. [`GgufFile::open`]
-//! maps a file and parses that slice. Parsing is at least as strict as
+//! maps a file and parses that slice. The parsing rules follow
 //! `gguf.cpp` in llama.cpp b11576, the build pinned in `tools/llama.cpp/PIN`:
 //! every count is checked against the remaining bytes before anything is
 //! allocated, all offset arithmetic is checked, and tensor data must be laid
 //! out in info order with no gaps.
 //!
 //! A few rules are stricter than that build: strings must be valid UTF-8
-//! (some community files may contain invalid sequences), keys must be
-//! non-empty, keys and tensor names must not contain a NUL byte, and bools
-//! must be 0 or 1. Versions 2 and 3 are accepted, as in llama.cpp; their
+//! (some community files may contain invalid sequences), keys and tensor
+//! names must not contain a NUL byte, bools must be 0 or 1, and all tensor
+//! data must lie inside the input, even when only the header is wanted. Two
+//! are less strict: the padding after the last tensor's data may be missing,
+//! and a zero dimension may follow a running product between `i64::MAX` and
+//! `u64::MAX`. Versions 2 and 3 are accepted, as in llama.cpp; their
 //! little-endian layouts are identical.
 //!
 //! [`card::to_json`] renders a header card as JSON. That card is not
