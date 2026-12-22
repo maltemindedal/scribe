@@ -5,10 +5,10 @@ gguf-py's decoded values for a few blocks of each type, which
 [`tools/dequant_goldens.py`](../../../../tools/dequant_goldens.py) writes every
 file here except this one. From the repository root, with the packages in
 [`tools/requirements-gguf.txt`](../../../../tools/requirements-gguf.txt)
-installed and the two models in `models/`:
+installed and the three models in `models/`:
 
 ```sh
-python3 tools/dequant_goldens.py models/Qwen3-0.6B-Q8_0.gguf models/SmolLM2-135M-Instruct-Q8_0.gguf
+python3 tools/dequant_goldens.py models/Qwen3-0.6B-Q8_0.gguf models/SmolLM2-135M-Instruct-Q8_0.gguf models/qwen2.5-0.5b-instruct-q4_k_m.gguf
 ```
 
 The output is the same on every run. The committed files were written with
@@ -28,17 +28,19 @@ all ones except for a finite scale and minimum. Q8_K is missing because gguf-py 
 
 ## Samples from models
 
-The other sources hold three blocks from each of three tensors of a pinned
-model. [`MODELS.md`](../../../../MODELS.md) has the revisions and licences.
+The other sources hold three blocks from each of three tensors of every
+quantised type in a pinned model. [`MODELS.md`](../../../../MODELS.md) has the
+licences, and [`crates/xtask/models.toml`](../../../xtask/models.toml) the
+pinned revisions.
 
 | Source | Tensors | Licence |
 |---|---|---|
 | `Qwen3-0.6B-Q8_0` ([Qwen/Qwen3-0.6B-GGUF](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF)) | `token_embd.weight`, `blk.13.ffn_up.weight`, `blk.27.ffn_up.weight` | Apache-2.0 |
 | `SmolLM2-135M-Instruct-Q8_0` ([bartowski/SmolLM2-135M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF)) | `token_embd.weight`, `blk.21.attn_v.weight`, `blk.9.attn_v.weight` | Apache-2.0 |
+| `qwen2.5-0.5b-instruct-q4_k_m` ([Qwen/Qwen2.5-0.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF)) | Q4_K: `blk.11.ffn_down.weight`, `blk.2.ffn_down.weight`, `blk.5.ffn_down.weight`<br>Q5_0: `token_embd.weight`, `blk.19.attn_q.weight`, `blk.9.attn_q.weight`<br>Q6_K: `blk.0.ffn_down.weight`, `blk.21.ffn_down.weight`, `blk.9.ffn_down.weight`<br>Q8_0: `output.weight`, `blk.19.attn_v.weight`, `blk.9.attn_v.weight` | Apache-2.0 |
 
-There are no K-quant samples from a real model yet. To add them, append the
-path of the pinned Qwen2.5-0.5B-Instruct Q4_K_M file to the command, then add
-the new names to `real` in `golden.rs`.
+`cargo xtask models fetch` gets the Qwen2.5 file only with `--set all`. `real`
+in `golden.rs` names each of these fixtures, so a lost one fails the test.
 
 The generator checks each model against
 [`crates/xtask/models.toml`](../../../xtask/models.toml), and writes samples

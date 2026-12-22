@@ -114,7 +114,14 @@ fn dequantize_row_matches_gguf_py() {
         return;
     }
     // A lost fixture must not pass.
-    let real = ["Qwen3-0.6B-Q8_0.Q8_0", "SmolLM2-135M-Instruct-Q8_0.Q8_0"];
+    let real = [
+        "Qwen3-0.6B-Q8_0.Q8_0",
+        "SmolLM2-135M-Instruct-Q8_0.Q8_0",
+        "qwen2.5-0.5b-instruct-q4_k_m.Q4_K",
+        "qwen2.5-0.5b-instruct-q4_k_m.Q5_0",
+        "qwen2.5-0.5b-instruct-q4_k_m.Q6_K",
+        "qwen2.5-0.5b-instruct-q4_k_m.Q8_0",
+    ];
     let expected = TYPES
         .iter()
         .map(|(name, _)| format!("synthetic.{name}"))
