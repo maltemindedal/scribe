@@ -17,10 +17,6 @@ pub struct Activation<'a> {
     pub data: &'a [f32],
 }
 
-type Trace<'t> = &'t mut dyn FnMut(Activation);
-/// Name, first three dimensions and data of a result inside a layer.
-type LayerTrace<'t> = &'t mut dyn FnMut(&'static str, [usize; 3], &[f32]);
-
 /// Maps a query head to the KV head it reads. Consecutive query heads share
 /// one. It is a parameter of the pass so that a test can run the wrong map.
 pub(crate) type KvHead = fn(h: usize, config: &ModelConfig) -> usize;
@@ -32,38 +28,50 @@ pub(crate) fn kv_head(h: usize, config: &ModelConfig) -> usize {
 impl Model {
     /// Runs `ids` from position 0. Returns `n_vocab` logits per position, and
     /// passes every intermediate result to `trace`.
-    pub fn forward(&self, ids: &[u32], trace: Trace) -> Result<Vec<f32>> {
+    ///
+    /// Each result is a buffer the pass needs anyway, lent for the call. Nothing
+    /// is copied or allocated for `trace`, and the compiler sees which closure it
+    /// is, so `|_| ()` costs nothing.
+    pub fn forward(&self, ids: &[u32], trace: impl FnMut(Activation)) -> Result<Vec<f32>> {
         self.forward_with(ids, kv_head, trace)
+    }
+
+    /// Whether [`forward`](Self::forward) can run `ids`. It makes the same check
+    /// first, so this is for a caller that prepares something in between.
+    pub fn check_ids(&self, ids: &[u32]) -> Result<()> {
+        let c = &self.config;
+        if ids.is_empty() {
+            return Err(Error::NoTokens);
+        }
+        if ids.len() > c.n_ctx {
+            return Err(Error::TooManyTokens {
+                count: ids.len(),
+                n_ctx: c.n_ctx,
+            });
+        }
+        let known = |id: u32| usize::try_from(id).is_ok_and(|row| row < c.n_vocab);
+        match ids.iter().enumerate().find(|(_, id)| !known(**id)) {
+            Some((position, &id)) => Err(Error::TokenOutOfRange {
+                position,
+                id,
+                n_vocab: c.n_vocab,
+            }),
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn forward_with(
         &self,
         ids: &[u32],
         kv_head: KvHead,
-        trace: Trace,
+        mut trace: impl FnMut(Activation),
     ) -> Result<Vec<f32>> {
+        self.check_ids(ids)?;
         let c = &self.config;
         let n = ids.len();
-        if n == 0 {
-            return Err(Error::NoTokens);
-        }
-        if n > c.n_ctx {
-            return Err(Error::TooManyTokens {
-                count: n,
-                n_ctx: c.n_ctx,
-            });
-        }
         let mut x = Vec::new();
-        for (position, &id) in ids.iter().enumerate() {
-            let row = usize::try_from(id)
-                .ok()
-                .filter(|&row| row < c.n_vocab)
-                .ok_or(Error::TokenOutOfRange {
-                    position,
-                    id,
-                    n_vocab: c.n_vocab,
-                })?;
-            x.extend_from_slice(&self.token_embd[row * c.n_embd..][..c.n_embd]);
+        for &id in ids {
+            x.extend_from_slice(&self.token_embd[id as usize * c.n_embd..][..c.n_embd]);
         }
 
         let mut freqs = zeros(c.head_dim / 2);
@@ -107,7 +115,7 @@ impl Model {
         x: &[f32],
         freqs: &[f32],
         kv_head: KvHead,
-        trace: LayerTrace,
+        trace: &mut impl FnMut(&'static str, [usize; 3], &[f32]),
     ) -> Vec<f32> {
         let c = &self.config;
         let n = x.len() / c.n_embd;
@@ -117,6 +125,15 @@ impl Model {
         trace("attn_norm", [c.n_embd, n, 1], &x);
         let mut q = matvec_rows(&layer.attn_q, &x, c.n_embd, q_dim);
         let mut k = matvec_rows(&layer.attn_k, &x, c.n_embd, kv_dim);
+        if let Some(norm) = &layer.qk_norm {
+            // One weight of a head's width, shared by the heads. Before RoPE.
+            trace("Qcur_proj", [d, c.n_head, n], &q);
+            q = self.norm_rows(&q, &norm.q);
+            trace("Qcur_normed", [d, c.n_head, n], &q);
+            trace("Kcur_proj", [d, c.n_head_kv, n], &k);
+            k = self.norm_rows(&k, &norm.k);
+            trace("Kcur_normed", [d, c.n_head_kv, n], &k);
+        }
         let v = matvec_rows(&layer.attn_v, &x, c.n_embd, kv_dim);
         for (rows, width) in [(&mut q, q_dim), (&mut k, kv_dim)] {
             for (position, row) in rows.chunks_exact_mut(width).enumerate() {
@@ -155,7 +172,12 @@ impl Model {
         out
     }
 
-    fn feed_forward(&self, layer: &Layer, x: &[f32], trace: LayerTrace) -> Vec<f32> {
+    fn feed_forward(
+        &self,
+        layer: &Layer,
+        x: &[f32],
+        trace: &mut impl FnMut(&'static str, [usize; 3], &[f32]),
+    ) -> Vec<f32> {
         let c = &self.config;
         let n = x.len() / c.n_embd;
         let x = self.norm_rows(x, &layer.ffn_norm);
@@ -173,6 +195,7 @@ impl Model {
         out
     }
 
+    /// Normalises each row of the length of `weight`.
     fn norm_rows(&self, x: &[f32], weight: &[f32]) -> Vec<f32> {
         let mut out = zeros(x.len());
         let width = weight.len();
@@ -183,13 +206,13 @@ impl Model {
     }
 }
 
-/// The only way this pass allocates by size. `len` is a number of tokens, a
-/// width of the weights, or a product of the two.
+/// The only way this crate allocates by size. `len` is a number of tokens, a
+/// width of the weights, a product of the two, or the length of a tensor.
 #[expect(
     clippy::disallowed_methods,
-    reason = "the tokens are in memory, and check_tensors ties each width to a loaded tensor"
+    reason = "the tokens and tensors are in memory, and check_tensors ties each width to a tensor"
 )]
-fn zeros(len: usize) -> Vec<f32> {
+pub(crate) fn zeros(len: usize) -> Vec<f32> {
     vec![0.0; len]
 }
 

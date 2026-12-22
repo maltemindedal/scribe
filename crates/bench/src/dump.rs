@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, Read};
+use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
 /// The largest `index.tsv` that is read. The Qwen3-0.6B index, with 395
@@ -296,17 +296,75 @@ fn parse_shape(name: &str, dims: &str) -> Result<([usize; 4], u64), IndexError> 
     Ok((ne, bytes as u64))
 }
 
-/// Writes `tensors` as a dump in `dir`, in the format [`Dump::open`] reads.
-pub fn write(dir: impl AsRef<Path>, tensors: &[(&str, &Tensor)]) -> std::io::Result<()> {
-    let dir = dir.as_ref();
-    fs::create_dir_all(dir)?;
-    let mut index = String::new();
-    for (name, t) in tensors {
-        let file = format!("{name}.f32");
-        let bytes: Vec<u8> = t.data.iter().flat_map(|v| v.to_le_bytes()).collect();
-        fs::write(dir.join(&file), bytes)?;
-        let [a, b, c, d] = t.ne;
-        index.push_str(&format!("{name}\tf32\t{a},{b},{c},{d}\t{file}\n"));
+/// Writes a dump one tensor at a time, so that a long run does not hold all of
+/// them: 1,000 positions of Qwen3-0.6B are 4.3 GB.
+///
+/// The index is written last, under another name, and then renamed. Until
+/// [`finish`](Self::finish) has all of it on disk the directory has none, so a run
+/// that stops half way leaves nothing that opens as a dump.
+#[derive(Debug)]
+pub struct Writer {
+    dir: PathBuf,
+    index: String,
+}
+
+impl Writer {
+    /// Creates `dir` if needed, and removes the index of an earlier dump in it.
+    pub fn create(dir: impl AsRef<Path>) -> io::Result<Writer> {
+        let dir = dir.as_ref().to_path_buf();
+        fs::create_dir_all(&dir)?;
+        match fs::remove_file(dir.join("index.tsv")) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let index = String::new();
+        Ok(Writer { dir, index })
     }
-    fs::write(dir.join("index.tsv"), index)
+
+    /// Writes one tensor. `ne` is in ggml order and `data` has to fill it.
+    pub fn add(&mut self, name: &str, ne: [usize; 4], data: &[f32]) -> io::Result<()> {
+        let size = ne.iter().try_fold(1usize, |n, &d| n.checked_mul(d));
+        if size != Some(data.len()) {
+            let len = data.len();
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("`{name}` has {len} values, which do not fill {ne:?}"),
+            ));
+        }
+        let file = format!("{name}.f32");
+        let write = || {
+            let mut out = BufWriter::new(File::create(self.dir.join(&file))?);
+            for v in data {
+                out.write_all(&v.to_le_bytes())?;
+            }
+            out.flush()
+        };
+        write().map_err(|e| in_file(&file, e))?;
+        let [a, b, c, d] = ne;
+        self.index
+            .push_str(&format!("{name}\tf32\t{a},{b},{c},{d}\t{file}\n"));
+        Ok(())
+    }
+
+    /// Writes the index, which makes the directory a dump.
+    pub fn finish(self) -> io::Result<()> {
+        let partial = "index.tsv.partial";
+        let path = self.dir.join(partial);
+        fs::write(&path, self.index).map_err(|e| in_file(partial, e))?;
+        fs::rename(path, self.dir.join("index.tsv")).map_err(|e| in_file("index.tsv", e))
+    }
+}
+
+/// Says which file of the dump an error is about.
+fn in_file(file: &str, e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("{file}: {e}"))
+}
+
+/// Writes `tensors` as a dump in `dir`, in the format [`Dump::open`] reads.
+pub fn write(dir: impl AsRef<Path>, tensors: &[(&str, &Tensor)]) -> io::Result<()> {
+    let mut writer = Writer::create(dir)?;
+    for (name, t) in tensors {
+        writer.add(name, t.ne, &t.data)?;
+    }
+    writer.finish()
 }

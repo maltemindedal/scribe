@@ -22,3 +22,8 @@ bench = { version = "0.1.0", path = "../bench" }
 [[example]]
 name = "tiny-model"
 path = "../../tools/tiny-model/main.rs"
+
+# Writes the generated Qwen3 test model.
+[[example]]
+name = "tiny-qwen3"
+path = "../../tools/reference/tiny-qwen3/main.rs"

@@ -3,6 +3,7 @@
 use std::fmt;
 
 use gguf::GgmlType;
+use kernels::scalar::DequantizeError;
 
 use crate::Architecture;
 
@@ -17,6 +18,8 @@ pub enum Error {
     /// The config and the tensors are valid, but the forward pass does not
     /// implement this architecture.
     CannotRun(Architecture),
+    /// The same for these tensor types. Each is listed once, in file order.
+    CannotRunTypes(Vec<GgmlType>),
     MissingKey(String),
     /// A metadata value has the wrong type, is out of range, or asks for
     /// something Scribe does not implement.
@@ -38,6 +41,11 @@ pub enum Error {
         actual: GgmlType,
         /// What the type has to be.
         expected: &'static str,
+    },
+    /// The bytes of a tensor do not decode to `f32`.
+    Dequantize {
+        name: String,
+        error: DequantizeError,
     },
     /// A tensor the forward pass would ignore.
     UnexpectedTensor(String),
@@ -63,6 +71,14 @@ impl fmt::Display for Error {
             Error::CannotRun(arch) => {
                 write!(f, "running `{}` models is not supported yet", arch.name())
             }
+            Error::CannotRunTypes(types) => {
+                let types: Vec<&str> = types.iter().map(|t| t.name()).collect();
+                write!(
+                    f,
+                    "running tensors of type {} is not supported yet, only f32, f16, bf16 and q8_0",
+                    types.join(", ")
+                )
+            }
             Error::MissingKey(key) => write!(f, "metadata key `{key}` is missing"),
             Error::BadValue { key, reason } => write!(f, "metadata key `{key}` {reason}"),
             Error::UnsupportedKey(key) => write!(f, "metadata key `{key}` is not supported"),
@@ -80,6 +96,7 @@ impl fmt::Display for Error {
                 actual,
                 expected,
             } => write!(f, "tensor `{name}` is {actual:?}, it must be {expected}"),
+            Error::Dequantize { name, error } => write!(f, "tensor `{name}`: {error}"),
             Error::UnexpectedTensor(name) => write!(f, "tensor `{name}` is not supported"),
             Error::NoTokens => write!(f, "there are no token ids"),
             Error::TooManyTokens { count, n_ctx } => {
@@ -101,6 +118,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Gguf(e) => Some(e),
+            Error::Dequantize { error, .. } => Some(error),
             _ => None,
         }
     }

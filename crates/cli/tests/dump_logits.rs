@@ -8,17 +8,21 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use bench::dump::Dump;
+use bench::evidence;
 
 #[path = "../../../tools/tiny-model/reference.rs"]
 mod reference;
 #[path = "../../../tools/tiny-model/tiny_model.rs"]
 mod tiny_model;
+#[path = "../../../tools/reference/tiny-qwen3/tiny_qwen3.rs"]
+mod tiny_qwen3;
 
 use reference::{ACCEPT, ROUNDING, ids_text, misses};
 use tiny_model::TinyModel;
+use tiny_qwen3::tiny_qwen3;
 
 /// A private directory holding `model.gguf`, removed on drop.
 struct Scratch(PathBuf);
@@ -44,6 +48,17 @@ impl Scratch {
             Path::new("--dump-dir"),
             &self.dump(),
         ])
+    }
+
+    /// Without `--dump-dir`.
+    fn print(&self, args: &[&str]) -> String {
+        let model = self.0.join("model.gguf");
+        let args = args.iter().map(Path::new);
+        let args: Vec<&Path> = [model.as_path()].into_iter().chain(args).collect();
+        let out = scribe(&args);
+        assert!(out.status.success(), "{out:?}");
+        assert!(!self.dump().exists());
+        String::from_utf8(out.stdout).unwrap()
     }
 
     #[track_caller]
@@ -108,6 +123,115 @@ fn dumps_for_1_and_17_positions_match_llama_cpp() {
     }
 }
 
+/// Every tensor of a Qwen3 pass and the evidence of the run.
+#[test]
+fn a_qwen3_dump_has_the_tensors_of_the_hugging_face_dumps() {
+    let scratch = Scratch::new("qwen3", &tiny_qwen3());
+    let out = scratch.run("11 48,85");
+    assert!(out.status.success(), "{out:?}");
+
+    let run = evidence::read(scratch.dump()).unwrap();
+    assert_eq!(run.ids, [11, 48, 85]);
+    assert_eq!(run.info["architecture"], "qwen3");
+    let file = std::fs::read(scratch.0.join("model.gguf")).unwrap();
+    assert_eq!(run.info["model_sha256"], bench::sha256::of(&file));
+
+    let mut want = Vec::new();
+    for i in 0..tiny_model::N_LAYER {
+        for (part, ne) in [
+            ("attn_norm", [64, 3, 1]),
+            ("Qcur_proj", [12, 8, 3]),
+            ("Qcur_normed", [12, 8, 3]),
+            ("Kcur_proj", [12, 4, 3]),
+            ("Kcur_normed", [12, 4, 3]),
+            ("Vcur", [12, 4, 3]),
+            ("Qcur", [12, 8, 3]),
+            ("Kcur", [12, 4, 3]),
+            ("kqv_out", [96, 3, 1]),
+            ("attn_out", [64, 3, 1]),
+            ("ffn_inp", [64, 3, 1]),
+            ("ffn_norm", [64, 3, 1]),
+            ("ffn_gate", [160, 3, 1]),
+            ("ffn_up", [160, 3, 1]),
+            ("ffn_swiglu", [160, 3, 1]),
+            ("ffn_out", [64, 3, 1]),
+            ("l_out", [64, 3, 1]),
+        ] {
+            want.push((format!("{part}-{i}"), ne));
+        }
+    }
+    want.push(("result_norm".into(), [64, 3, 1]));
+    want.push(("result_output".into(), [100, 3, 1]));
+    want.push(("logits".into(), [100, 3, 1]));
+    let sorted = |mut v: Vec<(String, [usize; 3])>| {
+        v.sort();
+        v
+    };
+    let got = run.dump.entries.iter();
+    let got = got.map(|e| (e.name.clone(), [e.ne[0], e.ne[1], e.ne[2]]));
+    assert_eq!(sorted(got.collect()), sorted(want));
+}
+
+/// The five largest logits of a row of the dump, the way they are printed.
+fn line(dump: &Dump, position: usize) -> String {
+    let logits = dump.read("logits").unwrap();
+    let row = &logits.data[position * logits.ne[0]..][..logits.ne[0]];
+    let mut top: Vec<(usize, f32)> = row.iter().copied().enumerate().collect();
+    top.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let top = top[..5]
+        .iter()
+        .map(|(id, logit)| format!("\t{id}:{logit:?}"));
+    format!("{position}{}\n", top.collect::<String>())
+}
+
+#[test]
+fn prints_the_top_tokens_of_the_last_or_of_every_position() {
+    for (tag, model) in [("print", TinyModel::new()), ("print-qwen3", tiny_qwen3())] {
+        let scratch = Scratch::new(tag, &model);
+        let ids = ids_text(17);
+        let last = scratch.print(&["--ids", &ids]);
+        let all = scratch.print(&["--all-positions", "--ids", &ids]);
+
+        let out = scratch.run(&ids);
+        let dump = Dump::open(scratch.dump()).unwrap();
+        assert_eq!(last, line(&dump, 16));
+        assert_eq!(all, (0..17).map(|p| line(&dump, p)).collect::<String>());
+        // With a dump, the same and what was written.
+        let activations = dump.entries.len() - 1;
+        let wrote = format!(
+            "wrote {activations} activations and logits [100 x 17] to {}\n",
+            scratch.dump().display()
+        );
+        assert_eq!(String::from_utf8(out.stdout).unwrap(), last + &wrote);
+    }
+}
+
+#[test]
+fn a_closed_pipe_ends_the_command_quietly() {
+    let scratch = Scratch::new("pipe", &TinyModel::new());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_scribe"))
+        .arg("dump-logits")
+        .arg(scratch.0.join("model.gguf"))
+        .args(["--all-positions", "--ids", &ids_text(17)])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    drop(child.stdout.take());
+    let out = child.wait_with_output().unwrap();
+    assert_eq!((out.status.code(), out.stderr), (Some(0), Vec::new()));
+}
+
+/// The ids are checked first, so an earlier dump is still whole.
+#[test]
+fn refused_ids_leave_an_earlier_dump_alone() {
+    let scratch = Scratch::new("earlier", &TinyModel::new());
+    assert!(scratch.run("5,6").status.success());
+    let before = evidence::read(scratch.dump()).unwrap().sums_sha256;
+    assert_eq!(scratch.run("5,100").status.code(), Some(1));
+    assert_eq!(evidence::read(scratch.dump()).unwrap().sums_sha256, before);
+}
+
 #[test]
 fn a_model_with_one_changed_weight_does_not_match() {
     let mut tiny = TinyModel::new();
@@ -131,6 +255,10 @@ fn model_and_token_errors_exit_1() {
         "token id 100 at position 1 is outside the vocabulary of 100",
     );
     Scratch::new("no-ids", &tiny).fails("", "there are no token ids");
+    Scratch::new("many-ids", &tiny).fails(
+        &"5,".repeat(129),
+        "129 tokens do not fit the context of 128",
+    );
 
     let mut m = tiny.clone();
     m.weights.retain(|w| w.name != "blk.2.attn_k.weight");
@@ -150,10 +278,24 @@ fn model_and_token_errors_exit_1() {
 
 #[test]
 fn bad_arguments_exit_1() {
-    let usage = "usage: scribe dump-logits <MODEL> --ids <IDS> --dump-dir <DIR>";
+    let usage =
+        "usage: scribe dump-logits <MODEL> --ids <IDS> [--all-positions] [--dump-dir <DIR>]";
     for (args, want) in [
         (&[][..], usage.to_owned()),
-        (&["m", "--ids", "1"], usage.to_owned()),
+        (&["m"], usage.to_owned()),
+        (&["--ids", "1"], usage.to_owned()),
+        (
+            &["m", "--ids", "1", "--dump-dir"],
+            format!("--dump-dir needs a value\n{usage}"),
+        ),
+        (
+            &["m", "--ids", "1", "--dump-dir", ""],
+            format!("--dump-dir needs a value\n{usage}"),
+        ),
+        (
+            &["m", "--all-positions", "--all-positions"],
+            format!("--all-positions is given twice\n{usage}"),
+        ),
         (&["m", "--ids"], format!("--ids needs a value\n{usage}")),
         (&["m", "n"], format!("more than one model\n{usage}")),
         (&["m", "--x"], format!("unknown option '--x'\n{usage}")),

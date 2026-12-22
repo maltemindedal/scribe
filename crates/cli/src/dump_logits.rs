@@ -1,28 +1,41 @@
-//! `scribe dump-logits`: run token ids through a model and write every
-//! activation and all logits in the format `compare` reads, with the record of
-//! the run that `accept` needs.
+//! `scribe dump-logits`: run token ids through a model and print its largest
+//! logits. With `--dump-dir` it also writes every activation and all logits in
+//! the format `compare` reads, with the record of the run that `accept` needs.
 
 use std::error::Error;
+use std::io;
 
-use bench::dump::{self, Tensor};
+use bench::dump::Writer;
 use bench::evidence;
 use gguf::GgufFile;
-use model::Model;
+use model::{Activation, Model};
 
-const USAGE: &str = "usage: scribe dump-logits <MODEL> --ids <IDS> --dump-dir <DIR>";
+const USAGE: &str =
+    "usage: scribe dump-logits <MODEL> --ids <IDS> [--all-positions] [--dump-dir <DIR>]";
+
+/// The number of tokens printed for a position.
+const TOP: usize = 5;
 
 struct Args {
     model: String,
     ids: Vec<u32>,
-    dump_dir: String,
+    all_positions: bool,
+    dump_dir: Option<String>,
 }
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut model, mut ids, mut dump_dir) = (None, None, None);
+    let mut all_positions = false;
     while let Some(arg) = args.next() {
         let slot = match arg.as_str() {
             "--ids" => &mut ids,
             "--dump-dir" => &mut dump_dir,
+            "--all-positions" => {
+                if std::mem::replace(&mut all_positions, true) {
+                    return Err(format!("{arg} is given twice\n{USAGE}"));
+                }
+                continue;
+            }
             _ if arg.starts_with('-') => return Err(format!("unknown option '{arg}'\n{USAGE}")),
             _ => {
                 if model.replace(arg).is_some() {
@@ -38,12 +51,17 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
             return Err(format!("{arg} is given twice\n{USAGE}"));
         }
     }
-    let (Some(model), Some(ids), Some(dump_dir)) = (model, ids, dump_dir) else {
+    let (Some(model), Some(ids)) = (model, ids) else {
         return Err(USAGE.to_owned());
     };
+    // An unset shell variable. It would write into the current directory.
+    if dump_dir.as_deref() == Some("") {
+        return Err(format!("--dump-dir needs a value\n{USAGE}"));
+    }
     Ok(Args {
         model,
         ids: parse_ids(&ids)?,
+        all_positions,
         dump_dir,
     })
 }
@@ -63,39 +81,108 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
     let args = parse(args)?;
     let (model, model_sha256) = {
         let file = GgufFile::open(&args.model)?;
-        (Model::load(file.bytes())?, bench::sha256::of(file.bytes()))
+        let model = Model::load(file.bytes())?;
+        let dumping = args.dump_dir.is_some();
+        (model, dumping.then(|| bench::sha256::of(file.bytes())))
+    };
+    model.check_ids(&args.ids)?;
+
+    let (logits, wrote) = match (&args.dump_dir, &model_sha256) {
+        (Some(dir), Some(sha256)) => {
+            let (logits, activations) =
+                dump(&model, &args.ids, sha256, dir).map_err(|e| format!("{dir}: {e}"))?;
+            let (vocab, n) = (model.n_vocab(), args.ids.len());
+            let wrote =
+                format!("wrote {activations} activations and logits [{vocab} x {n}] to {dir}\n");
+            (logits, wrote)
+        }
+        _ => (model.forward(&args.ids, |_| ())?, String::new()),
     };
 
-    let mut tensors: Vec<(String, Tensor)> = Vec::new();
-    let logits = model.forward(&args.ids, &mut |a| {
-        let name = match a.layer {
-            Some(layer) => format!("{}-{layer}", a.name),
-            None => a.name.to_owned(),
-        };
-        let data = a.data.to_vec();
-        tensors.push((name, Tensor { ne: a.ne, data }));
-    })?;
-    let ne = [model.n_vocab(), args.ids.len(), 1, 1];
-    tensors.push(("logits".to_owned(), Tensor { ne, data: logits }));
+    let rows = logits.chunks_exact(model.n_vocab()).enumerate();
+    let skip = match args.all_positions {
+        true => 0,
+        false => args.ids.len() - 1,
+    };
+    let mut out: String = rows.skip(skip).map(|(i, row)| line(i, row)).collect();
+    out.push_str(&wrote);
+    crate::print(&out)
+}
 
-    let named: Vec<(&str, &Tensor)> = tensors.iter().map(|(n, t)| (n.as_str(), t)).collect();
+/// Runs the model and writes each result as it is computed, because together
+/// they can be larger than memory. Returns the logits and the number of activations.
+fn dump(
+    model: &Model,
+    ids: &[u32],
+    model_sha256: &str,
+    dir: &str,
+) -> Result<(Vec<f32>, usize), Box<dyn Error>> {
+    let mut writer = Writer::create(dir)?;
+    let mut activations = 0;
+    // The pass cannot stop half way, so after an error it runs on for nothing.
+    let mut written: io::Result<()> = Ok(());
+    let logits = model.forward(ids, |a: Activation| {
+        if written.is_ok() {
+            let name = match a.layer {
+                Some(layer) => format!("{}-{layer}", a.name),
+                None => a.name.to_owned(),
+            };
+            written = writer.add(&name, a.ne, a.data);
+            activations += 1;
+        }
+    })?;
+    written?;
+    writer.add("logits", [model.n_vocab(), ids.len(), 1, 1], &logits)?;
+    writer.finish()?;
     let run = evidence::Run {
-        ids: &args.ids,
-        model_sha256: &model_sha256,
+        ids,
+        model_sha256,
         architecture: model.config().arch.name(),
-        // `Model::forward` has one path: scalar kernels, `f32` K and V, one thread.
+        // `Model::forward` has one path: weights decoded to `f32`, scalar
+        // kernels, `f32` K and V, one thread.
         mode: "scalar-f32",
         threads: 1,
     };
-    dump::write(&args.dump_dir, &named)
-        .and_then(|()| evidence::write(&args.dump_dir, &run))
-        .map_err(|e| format!("{}: {e}", args.dump_dir))?;
-    println!(
-        "wrote {} activations and logits [{} x {}] to {}",
-        tensors.len() - 1,
-        model.n_vocab(),
-        args.ids.len(),
-        args.dump_dir
-    );
-    Ok(())
+    evidence::write(dir, &run)?;
+    Ok((logits, activations))
+}
+
+/// The position and its largest logits, separated by tabs. A NaN comes first,
+/// so that it cannot be missed.
+fn line(position: usize, row: &[f32]) -> String {
+    let mut ids: Vec<usize> = (0..row.len()).collect();
+    let order = |&a: &usize, &b: &usize| {
+        let nan = row[b].is_nan().cmp(&row[a].is_nan());
+        nan.then(row[b].total_cmp(&row[a])).then(a.cmp(&b))
+    };
+    if row.len() > TOP {
+        ids.select_nth_unstable_by(TOP, order);
+        ids.truncate(TOP);
+    }
+    ids.sort_unstable_by(order);
+    let mut out = position.to_string();
+    for id in ids {
+        out.push_str(&format!("\t{id}:{:?}", row[id]));
+    }
+    out.push('\n');
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_has_the_largest_logits_first_and_equal_ones_by_id() {
+        let row = [0.5, 3.0, -1.0, 3.0, 2.25, 0.0, 1e-9];
+        assert_eq!(line(7, &row), "7\t1:3.0\t3:3.0\t4:2.25\t0:0.5\t6:1e-9\n");
+        assert_eq!(line(0, &[1.0, 2.0]), "0\t1:2.0\t0:1.0\n");
+    }
+
+    #[test]
+    fn a_nan_comes_before_every_number() {
+        let row = [f32::INFINITY, 1.0, -f32::NAN, 2.0, 3.0, 4.0];
+        let want = "0\t2:NaN\t0:inf\t5:4.0\t4:3.0\t3:2.0\n";
+        assert_eq!(line(0, &row), want);
+    }
 }

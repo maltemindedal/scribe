@@ -1,8 +1,8 @@
 # Scribe documentation
 
-Scribe is in early development: the workspace, CI, the GGUF parser, `scribe info`, a first
-`f32` forward pass, a token sampler and a tokenizer vocabulary loader (the last
-two not used by any command yet) exist,
+Scribe is in early development: the workspace, CI, the GGUF parser, `scribe info`, an
+`f32` forward pass for Llama and Qwen3, a token sampler and a tokenizer vocabulary
+loader (the last two not used by any command yet) exist,
 and the rest is planned on the [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 These docs cover what is built, and decisions that are marked as not built.
 
@@ -17,7 +17,7 @@ These docs cover what is built, and decisions that are marked as not built.
 | Document | Covers | For |
 |---|---|---|
 | [llama.cpp reference dumps](../tools/llama.cpp/README.md) | Building llama.cpp at the pinned commit, dumping activations and logits, and comparing them by NMSE and KL divergence. | Contributors |
-| [Hugging Face reference dumps](../tools/reference/README.md) | Writing the float32 activations of Qwen3-0.6B and an F32 GGUF with the same weights, and how they compare with llama.cpp. | Contributors |
+| [Hugging Face reference dumps](../tools/reference/README.md) | Writing the float32 activations of Qwen3-0.6B and an F32 GGUF with the same weights, how they compare with llama.cpp, and how Scribe is accepted against them, over every layer and 64 greedy tokens. | Contributors |
 | [Generated test model](../tools/tiny-model/README.md) | Writing the small F32 model that checks the forward pass, and regenerating its llama.cpp reference. | Contributors |
 | [Dequantiser fixtures](../crates/kernels/tests/golden/README.md) | Regenerating the gguf-py results that check the scalar dequantisers, and where the samples come from. | Contributors |
 | [Running the model tests](guides/running-the-model-tests.md) | Downloading the pinned test models with `cargo xtask models fetch` and running the ignored tests against them. | Contributors |

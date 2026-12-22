@@ -15,9 +15,9 @@ scribe: a from-scratch LLM inference engine
 Usage: scribe <COMMAND>
 
 Commands:
-  dump-logits <MODEL> --ids <IDS> --dump-dir <DIR>
-                 Run an F32 llama model on token ids and write its logits
-                 and activations for `compare`
+  dump-logits <MODEL> --ids <IDS> [--all-positions] [--dump-dir <DIR>]
+                 Run a llama or qwen3 model on token ids, print its top
+                 tokens, and write logits and activations for `compare`
   info [--json] <FILE>
                  Print the metadata and tensor table of a GGUF file
 

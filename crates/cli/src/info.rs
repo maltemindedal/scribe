@@ -177,15 +177,13 @@ fn architecture<'a>(gguf: &Gguf<'a>) -> Option<&'a str> {
     gguf.get("general.architecture")?.as_str()
 }
 
-/// The operations of the forward pass that Scribe has for this type today.
-/// `full` is all of them: `model` runs only F32 weights. `embedding_row` is
-/// `kernels::scalar::embedding_row_q8_0`, which `model` does not use yet.
-/// `kernels::scalar::dequantize_row` does not count for any type. It only
-/// decodes blocks, and `model` does not use it.
+/// How the forward pass uses weights of this type today. `full`: directly.
+/// `decoded`: `model` turns them into `f32` while loading. `none`: `model`
+/// refuses them, even if `kernels` has a dequantiser.
 fn kernel(ty: GgmlType) -> &'static str {
     match ty {
         GgmlType::F32 => "full",
-        GgmlType::Q8_0 => "embedding_row",
+        GgmlType::F16 | GgmlType::Bf16 | GgmlType::Q8_0 => "decoded",
         _ => "none",
     }
 }

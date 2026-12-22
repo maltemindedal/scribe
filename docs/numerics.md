@@ -10,7 +10,7 @@ about their results. The rules for Q8_0 are decided, but not built.
 |---|---|
 | Activations, norms, softmax, logits | `f32` |
 | Accumulators | `f32`, except the sum of squares in RMSNorm |
-| Weights | Quantised blocks. The forward pass reads only F32 weights today. |
+| Weights | Quantised blocks. Today the forward pass decodes every weight to `f32` while loading. That is exact for F16, BF16 and Q8_0: the product of an 8-bit integer and an F16 scale fits in an `f32`. |
 | KV cache | `f32` during bring-up. It is not built yet ([roadmap](https://github.com/maltemindedal/scribe/issues/1)). |
 
 `f64` appears in three places:

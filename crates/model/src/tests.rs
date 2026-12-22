@@ -5,15 +5,16 @@
 use std::collections::HashMap;
 
 use bench::dump::Tensor;
-use kernels::scalar::RopePairing;
+use gguf::{GgmlType, Gguf};
+use kernels::scalar::{RopePairing, dequantize_row, f16_to_f32, f32_to_f16};
 
 use crate::forward::{KvHead, kv_head};
-use crate::{Architecture, Error, Model, ModelConfig};
+use crate::{Activation, Architecture, Error, Model, ModelConfig};
 
 #[path = "../../../tools/tiny-model/reference.rs"]
 mod reference;
 #[path = "../../../tools/tiny-model/tiny_model.rs"]
-mod tiny_model;
+pub(crate) mod tiny_model;
 
 use reference::{ACCEPT, Miss, ROUNDING, ids_text, misses};
 use tiny_model::{Meta, TinyModel};
@@ -34,7 +35,7 @@ fn ids(n: usize) -> Vec<u32> {
 fn run(model: &Model, n: usize, kv_head: KvHead, bound: f64) -> Vec<Miss> {
     let mut seen = HashMap::new();
     let logits = model
-        .forward_with(&ids(n), kv_head, &mut |a| {
+        .forward_with(&ids(n), kv_head, |a: Activation| {
             let name = match a.layer {
                 Some(layer) => format!("{}-{layer}", a.name),
                 None => a.name.to_owned(),
@@ -94,7 +95,7 @@ fn a_tied_model_reuses_the_embedding() {
     copied.weights.last_mut().unwrap().data = copied.weights[0].data.clone();
 
     let logits = |m: &TinyModel| {
-        let logits = load(m).unwrap().forward(&ids(17), &mut |_| ()).unwrap();
+        let logits = load(m).unwrap().forward(&ids(17), |_| ()).unwrap();
         logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
     };
     assert_eq!(logits(&tied), logits(&copied));
@@ -148,7 +149,7 @@ fn every_tensor_shape_is_checked() {
 }
 
 #[test]
-fn only_f32_tensors_load() {
+fn a_norm_that_is_not_f32_is_named() {
     const NAME: &[u8] = b"output_norm.weight";
     let mut bytes = TinyModel::new().to_gguf();
     let at = bytes.windows(NAME.len()).position(|w| w == NAME).unwrap();
@@ -162,6 +163,108 @@ fn only_f32_tensors_load() {
         matches!(&got, Err(Error::TensorType { name, .. }) if name.as_bytes() == NAME),
         "{got:?}"
     );
+}
+
+/// The file of `tiny` with every matrix encoded as `ty`. The type and the
+/// offset of a tensor follow its name and dimensions, so the header keeps its size.
+fn with_matrices(tiny: &TinyModel, ty: GgmlType, encode: impl Fn(&[f32]) -> Vec<u8>) -> Vec<u8> {
+    let mut out = tiny.to_gguf();
+    out.truncate(Gguf::parse(&out).unwrap().tensor_data_offset() as usize);
+    let start = out.len();
+    for w in &tiny.weights {
+        let (ty, bytes) = match w.dims[..] {
+            [_] => (
+                GgmlType::F32,
+                w.data.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            ),
+            _ => (ty, encode(&w.data)),
+        };
+        let mut key = (w.name.len() as u64).to_le_bytes().to_vec();
+        key.extend(w.name.as_bytes());
+        let name = out[..start].windows(key.len()).position(|k| k == key);
+        let at = name.unwrap() + key.len() + 4 + 8 * w.dims.len();
+        let offset = (out.len() - start) as u64;
+        out[at..][..4].copy_from_slice(&ty.id().to_le_bytes());
+        out[at + 4..][..8].copy_from_slice(&offset.to_le_bytes());
+        out.extend(bytes);
+        out.resize(out.len().next_multiple_of(32), 0);
+    }
+    out
+}
+
+/// A Q8_0 block for each 32 values: the scale as `f16`, then 32 `i8`.
+fn q8_0(values: &[f32]) -> Vec<u8> {
+    let blocks = values.as_chunks::<32>().0.iter();
+    blocks
+        .flat_map(|block| {
+            let largest = block
+                .iter()
+                .fold(0.0, |m, v| if v.abs() > m { v.abs() } else { m });
+            let scale = f32_to_f16(largest / 127.0);
+            let q = block.map(|v| (v / f16_to_f32(scale)).round() as i8);
+            let q = q.into_iter().flat_map(i8::to_le_bytes);
+            scale.to_le_bytes().into_iter().chain(q)
+        })
+        .collect()
+}
+
+type Encode<'a> = &'a dyn Fn(&[f32]) -> Vec<u8>;
+
+/// The pass on converted weights has the bits of the pass on an F32 file with
+/// the values they stand for.
+#[test]
+fn f16_bf16_and_q8_0_matrices_run_as_the_values_they_hold() {
+    let tiny = TinyModel::new();
+    let f16 = |v: &[f32]| {
+        v.iter()
+            .flat_map(|v| f32_to_f16(*v).to_le_bytes())
+            .collect()
+    };
+    let bf16 = |v: &[f32]| {
+        let upper = v.iter().map(|v| (v.to_bits() >> 16) as u16);
+        upper.flat_map(u16::to_le_bytes).collect()
+    };
+    let encoders: [(GgmlType, Encode); 3] = [
+        (GgmlType::F16, &f16),
+        (GgmlType::Bf16, &bf16),
+        (GgmlType::Q8_0, &q8_0),
+    ];
+    let logits = |file: &[u8]| {
+        let logits = Model::load(file)
+            .unwrap()
+            .forward(&ids(17), |_| ())
+            .unwrap();
+        logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+    };
+    for (ty, encode) in encoders {
+        let mut decoded = tiny.clone();
+        for w in decoded.weights.iter_mut().filter(|w| w.dims.len() == 2) {
+            let bytes = encode(&w.data);
+            dequantize_row(ty.id(), &bytes, &mut w.data).unwrap();
+        }
+        assert_ne!(decoded, tiny, "{ty} holds every value exactly");
+        let file = with_matrices(&tiny, ty, encode);
+        assert_eq!(logits(&file), logits(&decoded.to_gguf()), "{ty}");
+    }
+}
+
+/// These have a dequantiser or a size, and the pass still does not run them.
+#[test]
+#[expect(clippy::disallowed_methods, reason = "the test sets the size")]
+fn a_type_the_pass_does_not_run_is_named() {
+    let tiny = TinyModel::new();
+    for (ty, bytes) in [(GgmlType::Q4_0, 18), (GgmlType::Q4_1, 20)] {
+        let file = with_matrices(&tiny, ty, |v| vec![0; v.len() / 32 * bytes]);
+        let e = Model::load(&file).unwrap_err();
+        assert!(
+            matches!(&e, Error::CannotRunTypes(t) if *t == [ty]),
+            "{e:?}"
+        );
+        let want = format!(
+            "running tensors of type {ty} is not supported yet, only f32, f16, bf16 and q8_0"
+        );
+        assert_eq!(e.to_string(), want);
+    }
 }
 
 #[test]
@@ -182,7 +285,13 @@ fn a_tensor_the_pass_would_ignore_is_an_error() {
 #[test]
 fn token_ids_are_checked() {
     let model = load(&TinyModel::new()).unwrap();
-    let run = |ids: &[u32]| model.forward(ids, &mut |_| ());
+    let run = |ids: &[u32]| {
+        let logits = model.forward(ids, |_| ());
+        // The check on its own gives the same answer, before anything is computed.
+        let checked = model.check_ids(ids).map_err(|e| e.to_string());
+        assert_eq!(checked.err(), logits.as_ref().err().map(|e| e.to_string()));
+        logits
+    };
     assert_eq!(run(&[0, 99]).unwrap().len(), 200);
     for id in [100, u32::MAX] {
         let got = run(&[0, id]);
@@ -206,7 +315,7 @@ fn token_ids_are_checked() {
 fn config(change: impl FnOnce(&mut Vec<(&'static str, Meta)>)) -> Result<ModelConfig, Error> {
     let mut m = TinyModel::new();
     change(&mut m.meta);
-    ModelConfig::from_gguf(&gguf::Gguf::parse(&m.to_gguf()).unwrap())
+    ModelConfig::from_gguf(&Gguf::parse(&m.to_gguf()).unwrap())
 }
 
 fn set(key: &'static str, value: Meta) -> Result<ModelConfig, Error> {
