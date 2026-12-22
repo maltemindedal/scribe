@@ -24,7 +24,7 @@ The project goal, milestones and build order live in the
 | `sampler` | Logit processing and token sampling | The sampling chain with a seeded draw, and stop strings with holdback. Not connected to `model`. |
 | `engine` | Slots, prefix cache, scheduler | Stub |
 | `server` | HTTP server and OpenAI-compatible API | Stub |
-| `bench` | Benchmarks, and comparison against reference dumps: the dump reader, NMSE bands and logit KL divergence (`compare` binary, see [`tools/llama.cpp`](../../tools/llama.cpp/README.md)) | Comparison tools; no benchmarks yet |
+| `bench` | Benchmarks, and comparison against reference dumps: the dump reader and its evidence files, NMSE and logit KL divergence, and versioned acceptance profiles. `compare` reports and `accept` decides ([how](../../tools/llama.cpp/README.md#accepting)). It compiles the SHA-256 source file of `xtask` by path. | Comparison tools and one profile; no benchmarks yet |
 | `xtask` | Developer tasks run as `cargo xtask` | `models fetch` ([MODELS.md](../../MODELS.md)), `docs-check` and `pr-check` implemented |
 | `cli` | The `scribe` binary | `dump-logits`, `--help` and `--version` ([reference](../reference/cli.md)) |
 

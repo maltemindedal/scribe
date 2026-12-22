@@ -252,6 +252,7 @@ reference() {
     run "reference-self-$m" cargo run --locked -q --release -p bench --bin compare -- "$d" "$d" --max-kld 0 --min-same-top 100
     expect "$m logits vs themselves: mean KLD 0" "$ART/reference-self-$m.stdout" "^check mean_kld <= 0e0: PASS$"
     expect "$m self compare exits 0" "$ART/reference-self-$m.exit" "^0$"
+    expect "$m self compare says it is only a report" "$ART/reference-self-$m.stdout" "^report only: no acceptance profile was applied"
     run "reference-perturb-$m" cargo run --locked -q --release -p bench --bin compare -- "$d" - --perturb 1e-3 --max-kld 0
     expect "$m logits vs a 1e-3 perturbed copy: KLD above 0, so the check fails" "$ART/reference-perturb-$m.stdout" "^check mean_kld <= 0e0: FAIL$"
     expect "$m perturbed compare exits 1" "$ART/reference-perturb-$m.exit" "^1$"

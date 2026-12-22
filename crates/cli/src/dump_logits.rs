@@ -1,9 +1,11 @@
 //! `scribe dump-logits`: run token ids through a model and write every
-//! activation and all logits in the format `compare` reads.
+//! activation and all logits in the format `compare` reads, with the record of
+//! the run that `accept` needs.
 
 use std::error::Error;
 
 use bench::dump::{self, Tensor};
+use bench::evidence;
 use gguf::GgufFile;
 use model::Model;
 
@@ -59,9 +61,9 @@ fn parse_ids(text: &str) -> Result<Vec<u32>, String> {
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
     let args = parse(args)?;
-    let model = {
+    let (model, model_sha256) = {
         let file = GgufFile::open(&args.model)?;
-        Model::load(file.bytes())?
+        (Model::load(file.bytes())?, bench::sha256::of(file.bytes()))
     };
 
     let mut tensors: Vec<(String, Tensor)> = Vec::new();
@@ -77,7 +79,17 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
     tensors.push(("logits".to_owned(), Tensor { ne, data: logits }));
 
     let named: Vec<(&str, &Tensor)> = tensors.iter().map(|(n, t)| (n.as_str(), t)).collect();
-    dump::write(&args.dump_dir, &named).map_err(|e| format!("{}: {e}", args.dump_dir))?;
+    let run = evidence::Run {
+        ids: &args.ids,
+        model_sha256: &model_sha256,
+        architecture: model.config().arch.name(),
+        // `Model::forward` has one path: scalar kernels, `f32` K and V, one thread.
+        mode: "scalar-f32",
+        threads: 1,
+    };
+    dump::write(&args.dump_dir, &named)
+        .and_then(|()| evidence::write(&args.dump_dir, &run))
+        .map_err(|e| format!("{}: {e}", args.dump_dir))?;
     println!(
         "wrote {} activations and logits [{} x {}] to {}",
         tensors.len() - 1,

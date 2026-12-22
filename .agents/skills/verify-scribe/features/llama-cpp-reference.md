@@ -9,11 +9,13 @@ A contributor builds llama.cpp at the pinned commit and writes activation and lo
 - `ref-kld-llama` records llama-perplexity's own `--kl-divergence` result in `kld/self.log`; it must be within 1e-5 of 0 (noise around 0, not exactly 0).
 - `ref-determinism` reruns the Qwen3 17-token dump with all threads and gets the same `SHA256SUMS`.
 - `ref-kld-self` gives mean KLD 0 and 100% same top for `compare` of a dump against itself.
+- `ref-report-only` checks that `compare` says it applied no acceptance profile. A `compare` run accepts nothing.
 - `ref-kld-perturbed` gives KLD above 0 for `compare --perturb 1e-3`, so `--max-kld 0` fails with exit 1.
 
 ## How to get to it (user POV)
 
 - Run `tools/llama.cpp/run.sh`, then `cargo run --release -p bench --bin compare -- REF_DIR TEST_DIR`.
+- For a decision instead of a report, run `accept` with a published profile ([how](../../../../tools/llama.cpp/README.md#accepting)). `cargo test -p cli --test accept` does that for the generated F32 model, with the reference in git, so `verify.sh test` covers it.
 
 ## Driving it with verify.sh
 

@@ -38,7 +38,21 @@ in `tools/llama.cpp/tokens/scribe-tiny-f32-*.txt`: the output of every layer,
 the final norm and the logits. The tests in `crates/model/src/tests.rs` and
 `crates/cli/tests/dump_logits.rs` compare against them through
 [`reference.rs`](reference.rs), which lists the names and shapes it expects
-and checks each position on its own.
+and checks each position on its own. `BUILD_INFO`, `tokens.txt` and
+`SHA256SUMS` record how the results were made.
+
+The profile `tiny-llama-f32` version 1 decides whether a dump of Scribe agrees
+with them ([how](../llama.cpp/README.md#accepting)). `cargo test -p cli --test accept`
+does all of this:
+
+```sh
+for n in 1 17; do
+  cargo run -p cli -- dump-logits models/scribe-tiny-f32.gguf --ids "$(cat tools/tiny-model/reference/$n/tokens.txt)" --dump-dir /tmp/scribe-tiny/$n
+done
+cargo run -p bench --bin accept -- tiny-llama-f32 1 tools/tiny-model/reference /tmp/scribe-tiny
+```
+
+The tests that use `reference.rs` have two bounds of their own:
 
 - `ACCEPT`, NMSE < 1e-4, was set before the first run. The wrong RoPE pairing
   and the wrong KV-head mapping must exceed it.
@@ -55,14 +69,21 @@ cargo run -p cli -- dump-logits models/scribe-tiny-f32.gguf --ids "$(cat $ref/to
 cargo run -p bench --bin compare -- $ref /tmp/scribe-17
 ```
 
-`compare` fails an activation only at NMSE >= 1e-2, over all positions
-together. Read its NMSE column, and do not rely on its exit code alone.
+`compare` only reports. It fails an activation at NMSE >= 1e-2, over all
+positions together, so read its NMSE column.
 
 ## Changing the model
 
 A change to `tiny_model.rs` changes the SHA-256, and `generator.rs` fails until
 the reference is regenerated. Write the model again, run
 `tools/llama.cpp/run.sh scribe-tiny-f32`, then for 1 and 17 copy
-`l_out-*.f32`, `result_norm.f32` and `logits.f32` into `reference/<len>/`, with
-the matching lines of `index.tsv` and `BUILD_INFO` without its `bin=` line,
-which is a local path.
+`l_out-*.f32`, `result_norm.f32`, `logits.f32` and `tokens.txt` into
+`<new reference>/<len>/`, with the matching lines of `index.tsv` and `BUILD_INFO`
+without its `bin=` line, which is a local path. In each directory run
+`sha256sum -- *.f32 BUILD_INFO index.tsv tokens.txt > SHA256SUMS`.
+
+`tiny-llama-f32` version 1 names the old model and the old results, so it then
+needs a [new version](../llama.cpp/README.md#adding-a-profile). Keep the old
+results for version 1, and put the new ones in a directory of their own. Then
+point `reference.rs` and `crates/cli/tests/accept.rs` at that directory, and the
+second also at the new version.

@@ -48,7 +48,7 @@ for model in "$@"; do
     mv "$dir.log" "$dir/scribe-dump.log"
     cp "$ids" "$dir/tokens.txt"
     { cat "$HERE/build/BUILD_INFO"; echo "model=$model.gguf"; echo "model_sha256=$(sha256sum "$gguf" | cut -d' ' -f1)"; echo "threads=$THREADS"; echo "llama_args=${args[*]}"; echo "$(grep -m1 "system_info" "$dir/scribe-dump.log")"; } > "$dir/BUILD_INFO"
-    (cd "$dir" && sha256sum -- *.f32 tokens.txt index.tsv > SHA256SUMS)
+    (cd "$dir" && sha256sum -- *.f32 tokens.txt index.tsv BUILD_INFO > SHA256SUMS)
     echo "dumped $model len=$len: $(($(wc -l < "$dir/index.tsv") - 1)) tensors + logits -> $dir"
   done
 
