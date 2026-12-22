@@ -1,7 +1,10 @@
-//! Scalar `f32` operations for the forward pass. None of them allocates.
+//! Scalar `f32` operations for the forward pass, and the dequantisers. None of
+//! them allocates.
 //!
-//! Each function asserts that its slices fit together. `zip` would otherwise
-//! stop at the shorter one and return a plausible wrong result.
+//! Each `f32` operation asserts that its slices fit together. `zip` would
+//! otherwise stop at the shorter one and return a plausible wrong result.
+//! [`dequantize_row`] returns an error instead, because its type and bytes can
+//! come from a hostile file.
 //!
 //! Reductions keep 16 running values, which the compiler can put in vector
 //! registers. The order of the additions is written out, so a sum does not
@@ -9,7 +12,9 @@
 //! precision of each operation.
 
 use crate::BlockQ8_0;
+pub use crate::dequantize::{DequantizeError, dequantize_row};
 pub use crate::expf::expf;
+pub use crate::float16::{bf16_to_f32, f16_to_f32, f32_to_f16};
 
 /// Running values per reduction: four NEON or two AVX2 registers of `f32`.
 const LANES: usize = 16;
@@ -215,27 +220,8 @@ pub fn embedding_row_q8_0(table: &[BlockQ8_0], row: usize, out: &mut [f32]) {
     );
     let blocks = &table[row * out.len()..][..out.len()];
     for (out, block) in out.iter_mut().zip(blocks) {
-        let scale = f16_to_f32(block.d);
-        for (out, &q) in out.iter_mut().zip(&block.qs) {
-            *out = f32::from(q) * scale;
-        }
+        crate::dequantize::q8_0(block, out);
     }
-}
-
-/// Decodes a little-endian f16. Private until #12 adds the conversions that
-/// every quantised type shares.
-fn f16_to_f32(bytes: [u8; 2]) -> f32 {
-    let bits = u32::from(u16::from_le_bytes(bytes));
-    let (exponent, mantissa) = (bits >> 10 & 31, bits & 1023);
-    let magnitude = match exponent {
-        // Subnormal: units of 2^-24.
-        0 => mantissa as f32 / (1u32 << 24) as f32,
-        // Infinity and NaN.
-        31 => f32::from_bits(0x7f80_0000 | mantissa << 13),
-        // The exponent bias is 15 in f16 and 127 in f32.
-        _ => f32::from_bits((exponent + 112) << 23 | mantissa << 13),
-    };
-    f32::from_bits(magnitude.to_bits() | bits >> 15 << 31)
 }
 
 #[cfg(test)]
@@ -600,25 +586,6 @@ mod tests {
                 // Another distance gives another product.
                 let other = product(9, 5);
                 assert!((near - other).abs() > 1e-4 * scale, "{near} {other}");
-            }
-        }
-    }
-
-    #[test]
-    fn f16_matches_its_definition_for_every_pattern() {
-        for bits in 0..=u16::MAX {
-            let got = f16_to_f32(bits.to_le_bytes());
-            let (exponent, mantissa) = (bits >> 10 & 31, f64::from(bits & 1023));
-            let magnitude = match exponent {
-                0 => mantissa / f64::from(1u32 << 24),
-                31 if mantissa == 0.0 => f64::INFINITY,
-                31 => f64::NAN,
-                _ => (1024.0 + mantissa) * f64::from(1u32 << exponent) / f64::from(1u32 << 25),
-            };
-            assert_eq!(got.is_sign_negative(), bits >> 15 == 1, "{bits:#06x}");
-            assert_eq!(got.is_nan(), magnitude.is_nan(), "{bits:#06x}");
-            if !got.is_nan() {
-                assert_eq!(f64::from(got.abs()), magnitude, "{bits:#06x}");
             }
         }
     }
