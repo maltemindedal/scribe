@@ -33,11 +33,18 @@ pub struct Published {
 
 /// Every published profile. An entry and its file never change, so that an
 /// earlier verdict can be repeated. A new bound is a new version.
-pub const PUBLISHED: &[Published] = &[Published {
-    name: "tiny-llama-f32",
-    version: 1,
-    text: include_str!("../profiles/tiny-llama-f32-1.txt"),
-}];
+pub const PUBLISHED: &[Published] = &[
+    Published {
+        name: "tiny-llama-f32",
+        version: 1,
+        text: include_str!("../profiles/tiny-llama-f32-1.txt"),
+    },
+    Published {
+        name: "qwen3-0.6b-f32",
+        version: 1,
+        text: include_str!("../profiles/qwen3-0.6b-f32-1.txt"),
+    },
+];
 
 impl Published {
     /// The SHA-256 of the profile's text.

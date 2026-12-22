@@ -906,26 +906,29 @@ fn a_model_that_should_be_tied_must_not_have_an_output_tensor() {
 /// Valid files the forward pass would compute wrongly.
 #[test]
 fn a_model_the_pass_cannot_run_does_not_load() {
-    for (h, arch) in [
-        (qwen3_0_6b().small(), Architecture::Qwen3),
-        (small_qwen2(), Architecture::Qwen2),
-    ] {
-        h.check_own().unwrap();
-        let got = Model::load(&h.to_gguf());
-        assert!(
-            matches!(&got, Err(Error::CannotRun(a)) if *a == arch),
-            "{got:?}"
-        );
-    }
-
-    let h = smollm2_135m().small();
+    let h = small_qwen2();
     h.check_own().unwrap();
     let got = Model::load(&h.to_gguf());
     assert!(
-        matches!(&got, Err(Error::TensorType { name, actual: GgmlType::Q8_0, .. })
-            if name == "token_embd.weight"),
+        matches!(&got, Err(Error::CannotRun(Architecture::Qwen2))),
         "{got:?}"
     );
+
+    // Every type of a mixed file that the pass does not run, once each.
+    let mut h = qwen3_0_6b().small();
+    for (i, t) in h.tensors.iter_mut().enumerate() {
+        if t.dims.len() == 2 {
+            let types = [GgmlType::Q4K, GgmlType::Q8_0, GgmlType::Q6K, GgmlType::F16];
+            t.ty = types[i % types.len()];
+        }
+    }
+    h.check_own().unwrap();
+    let got = Model::load(&h.to_gguf());
+    let Err(Error::CannotRunTypes(mut types)) = got else {
+        panic!("{got:?}");
+    };
+    types.sort_by_key(|t| t.id());
+    assert_eq!(types, [GgmlType::Q4K, GgmlType::Q6K]);
 
     let h = stories260k().add("rope_freqs.weight", &[4]);
     h.check_own().unwrap();

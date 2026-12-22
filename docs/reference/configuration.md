@@ -8,7 +8,7 @@ affect building and testing.
 
 | Variable | Used by | Type | Default | Effect |
 |---|---|---|---|---|
-| `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), the three `crates/gguf/tests/resident*.rs`, [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs), [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs), [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)), `cargo xtask models fetch`, `cargo xtask reference`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
+| `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), the three `crates/gguf/tests/resident*.rs`, [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs), [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs), [`crates/cli/tests/qwen3.rs`](../../crates/cli/tests/qwen3.rs), [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)), `cargo xtask models fetch`, `cargo xtask reference`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
 | `SCRIBE_EAGER_READ` | [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs) | Present or absent | Absent | When set to any value, the resident-set test of the mapping maps the model with `MapOptions { populate: true }`. That prefaults the file inside `map_with` and the test fails; where it applies is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). `verify.sh model-test` runs the test once with the variable unset, then sets it for one extra run that must fail. |
 | `CARGO_MANIFEST_DIR` | `cargo xtask` and the tests that read repository files or `models/` | Directory path | The path compiled into the program | Cargo sets it. The repository root is two levels above it. See [Target directory](#target-directory). |
 | `SCRIBE_DEQUANT_GOLDENS` | [`crates/kernels/tests/golden.rs`](../../crates/kernels/tests/golden.rs) | Directory path | `crates/kernels/tests/golden/` | Directory of [dequantiser fixtures](../../crates/kernels/tests/golden/README.md) to test instead of the committed ones. Use an absolute path. |
@@ -100,7 +100,7 @@ Set in the root [`Cargo.toml`](../../Cargo.toml) and inherited by every crate.
 | `disallowed-methods` in `clippy.toml` | `Vec::with_capacity`, `Vec::reserve`, `Vec::reserve_exact`, `alloc::vec::from_elem` (what `vec![x; n]` calls), `String::with_capacity`, `HashSet::with_capacity` and `HashMap::with_capacity` (a count from a file must not size an allocation; `gguf` has `capped_vec` and `capped_set`), `f64::max`, `f64::min`, `f32::max` and `f32::min` (they drop NaN; use `bench::nan_max` for `f64`, and write the same for `f32`), `str::replace` (it silently does nothing when the pattern is absent; use `split_once`), and `core::mem::transmute`. Each entry's `reason` names the replacement. |
 | `[profile.release]` `lto` | `"fat"` |
 | `[profile.release]` `codegen-units` | `1` |
-| `[profile.mutation]` | inherits `release`, with `overflow-checks = true` and `debug-assertions = true`. CI and `verify.sh model-test` build `seeded_header_mutations_do_not_panic` with `--profile mutation`. |
+| `[profile.mutation]` | inherits `release`, with `overflow-checks = true` and `debug-assertions = true`. CI and `verify.sh model-test` build `seeded_header_mutations_do_not_panic` and `dump_logits_runs_the_pinned_qwen3_q8_0_file` with `--profile mutation`. |
 | `[profile.dev.package.xtask]` `opt-level` | `3` (the xtask hashes multi-gigabyte files) |
 
 Clippy does not fail on a path in `disallowed-methods` that does not exist, even
@@ -116,8 +116,8 @@ or misspelled.
 also turn off the bans on `str::replace` and `f32::max`.
 
 `clippy::indexing_slicing` is off. With Clippy 0.1.100 and outside tests, it
-fires in 60 places: 19 in `kernels`, 18 in `xtask`, 9 in `gguf`, 9 in `model`
-and 5 in `bench`. The 14 in `sha256.rs` count once, although `bench` compiles
+fires in 70 places: 19 in `kernels`, 18 in `xtask`, 9 in `gguf`, 9 in `model`,
+5 in `bench`, 5 in `cli` and 5 in `tokenizer`. The 14 in `sha256.rs` count once, although `bench` compiles
 that file too. The parser has 4 of the 9 in `gguf`, and `card.rs` has the other
 5. Each of the 4 is in bounds because of a check that has already run or because
 of its type, so the lint would add exceptions and find no bug. The strictness,

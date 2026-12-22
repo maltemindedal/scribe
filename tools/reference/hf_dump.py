@@ -113,41 +113,56 @@ def torch_build():
     return compiler, f"CPU capability {torch.backends.cpu.get_cpu_capability()}, BLAS {blas}"
 
 
-def main():
-    if len(sys.argv) < 5:
-        sys.exit("usage: hf_dump.py CHECKPOINT.safetensors config.json OUT_DIR IDS.txt...")
-    checkpoint, config_file, out_dir, *id_files = sys.argv[1:]
-    config = json.loads(Path(config_file).read_text())
-    runs = [read_ids(path, config["vocab_size"]) for path in id_files]
-
-    transformers.utils.logging.disable_progress_bar()
-    torch.set_num_threads(THREADS)
-    torch.use_deterministic_algorithms(True)
-    model = load(checkpoint, config_file)
+def evidence(model, checkpoint, config_file):
+    """The lines of BUILD_INFO for a run of `model`, which came from the two files."""
     compiler, system_info = torch_build()
-    info = build_info(
+    return build_info(
         transformers=transformers.__version__, torch=torch.__version__, compiler=compiler, system_info=system_info,
         threads=torch.get_num_threads(), model=Path(checkpoint).name, model_sha256=sha256(checkpoint),
         config_sha256=sha256(config_file), dtype=str(model.dtype).removeprefix("torch."),
         attn_implementation=model.config._attn_implementation)
 
+
+def set_up():
+    """Settles what could change a sum. Call it before the model is loaded."""
+    transformers.utils.logging.disable_progress_bar()
+    torch.set_num_threads(THREADS)
+    torch.use_deterministic_algorithms(True)
+
+
+def dump(model, config, info, out_dir, runs, keep=lambda name: True):
+    """Runs each list of ids and writes the tensors whose name `keep` accepts."""
     writer = None
 
     def add(name, tensor):
         if tensor.dtype != torch.float32:
             sys.exit(f"error: {name} is {tensor.dtype}, not float32")
+        if not keep(name):
+            return
         # ggml order is the reverse of the shape here, and the values keep their order.
         ne = [*reversed(tensor.shape), 1, 1][:4]
         writer.add(name, ne, memoryview(tensor.contiguous().numpy()).cast("B"))
 
     capture(model, add)
     for ids in runs:
-        writer = DumpWriter(Path(out_dir, str(len(ids))), expected_shapes(config, len(ids)))
+        shapes = {name: ne for name, ne in expected_shapes(config, len(ids)).items() if keep(name)}
+        writer = DumpWriter(Path(out_dir, str(len(ids))), shapes)
         with torch.inference_mode():
             logits = model(input_ids=torch.tensor([ids]), use_cache=False).logits
         add("logits", logits[0])
         writer.finish(ids, info)
         print(f"dumped {len(ids)} positions, {len(writer.expected)} tensors -> {writer.out}", flush=True)
+
+
+def main():
+    if len(sys.argv) < 5:
+        sys.exit("usage: hf_dump.py CHECKPOINT.safetensors config.json OUT_DIR IDS.txt...")
+    checkpoint, config_file, out_dir, *id_files = sys.argv[1:]
+    config = json.loads(Path(config_file).read_text())
+    runs = [read_ids(path, config["vocab_size"]) for path in id_files]
+    set_up()
+    model = load(checkpoint, config_file)
+    dump(model, config, evidence(model, checkpoint, config_file), out_dir, runs)
 
 
 if __name__ == "__main__":

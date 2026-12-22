@@ -4,7 +4,7 @@ Some tests check Scribe against real model files. They are marked
 `#[ignore]`, so `cargo test --workspace` skips them. This guide shows how to
 fetch the models they need and run them.
 
-Today there are eleven such tests:
+Today there are 14 such tests:
 
 - `parses_qwen3_0_6b_q8_0` in
   [`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs) parses
@@ -39,7 +39,8 @@ Today there are eleven such tests:
   `cargo test -p gguf --test conformance --profile mutation -- --ignored --exact seeded_header_mutations_do_not_panic`.
   CI and `verify.sh model-test` add `--locked` and `--show-output`.
   `[profile.mutation]` inherits release and turns overflow checks and debug
-  assertions back on. The other ignored tests stay on the debug profile.
+  assertions back on. `dump_logits_runs_the_pinned_qwen3_q8_0_file` uses it
+  too. The other ignored tests that CI runs stay on the debug profile.
   On the macOS runner, a debug run of the conformance test binary took 45 to
   47 seconds.
 - `stories260k_every_header_prefix_is_an_error` in the same file checks that
@@ -52,6 +53,20 @@ Today there are eleven such tests:
   cards, checks the tensor count of every type, and compares the text for
   `stories260K.gguf` with `crates/cli/tests/golden/stories260K.txt`. It needs
   `python3`.
+- `dump_logits_runs_the_pinned_qwen3_q8_0_file` in
+  [`crates/cli/tests/qwen3.rs`](../../crates/cli/tests/qwen3.rs) runs
+  `scribe dump-logits` on Qwen3-0.6B-Q8_0 at 17 positions. It checks the top
+  token of every position after the first, the name and shape of all 479
+  tensors, and that an id outside the vocabulary is refused before anything is
+  written. It needs about 3 GB of memory, and an optimised build, because a
+  debug build takes minutes to hash the model.
+- `qwen3_agrees_with_transformers_at_every_layer` in the same file runs the F32
+  file of Qwen3-0.6B at 1, 17, 128 and 1,000 positions and accepts the result
+  against Hugging Face with the profile `qwen3-0.6b-f32`.
+- `qwen3_continues_a_prompt_as_transformers_does` in the same file compares 64
+  greedy tokens with the committed ones of Hugging Face. These two need files
+  that [`cargo xtask reference`](../../tools/reference/README.md) writes, so CI
+  skips both. [Section 3](#3-compare-qwen3-with-hugging-face) runs them.
 - `vocabularies_match_the_llama_cpp_goldens` in
   [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)
   loads the vocabularies of Qwen3-0.6B and SmolLM2-135M and compares them with
@@ -62,7 +77,7 @@ Today there are eleven such tests:
   them first with `tools/llama.cpp/run.sh` (see
   [its README](../../tools/llama.cpp/README.md)), then run
   `cargo test -p bench -- --ignored`. PR CI does not build llama.cpp, so that
-  step skips `llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy`
+  step also skips `llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy`
   and passes `--exact`.
 
 ## 1. Download the models
@@ -103,7 +118,7 @@ use the four commands below.
 
 ```sh
 cargo test -p gguf -- --ignored --skip seeded_header_mutations_do_not_panic --exact
-cargo test -p gguf --test conformance --profile mutation -- --ignored --exact seeded_header_mutations_do_not_panic
+cargo test -p gguf -p cli --test conformance --test qwen3 --profile mutation -- --ignored --exact seeded_header_mutations_do_not_panic dump_logits_runs_the_pinned_qwen3_q8_0_file
 cargo test -p cli --test info -- --ignored
 cargo test -p tokenizer --test goldens -- --ignored
 ```
@@ -120,6 +135,7 @@ test tensor_bytes_over_every_qwen3_tensor_is_a_lookup ... ok
 test open_qwen3_does_not_resident_the_file ... ok
 test owned_qwen3_holds_one_copy_of_the_file ... ok
 test inspecting_qwen3_reads_only_the_header ... ok
+test dump_logits_runs_the_pinned_qwen3_q8_0_file ... ok
 test info_matches_the_ci_models ... ok
 test vocabularies_match_the_llama_cpp_goldens ... ok
 ```
@@ -127,7 +143,22 @@ test vocabularies_match_the_llama_cpp_goldens ... ok
 The lines above are the ignored `gguf`, `cli` and `tokenizer` tests. Cargo may print them in a
 different order.
 
-## 3. Regenerate the header-card goldens
+## 3. Compare Qwen3 with Hugging Face
+
+Write the reference files first, about 5 GB in `models/`, with
+[`cargo xtask reference`](../../tools/reference/README.md#one-command). Then run:
+
+```sh
+cargo test --release -p cli --test qwen3 -- --ignored transformers
+```
+
+It took 153 s on an arm64 Mac, needs up to 5 GB of memory, and writes 5 GB to the
+temporary directory, which it removes. The first of the two tests accepts only
+the dumps that its profile was calibrated with. Yours can differ
+([what to do then](../../tools/reference/README.md#on-another-machine)). The
+second one needs only the F32 GGUF, which is the same on every machine.
+
+## 4. Regenerate the header-card goldens
 
 Install `gguf==0.19.0` from
 [`tools/requirements-gguf.txt`](../../tools/requirements-gguf.txt). From the
@@ -163,7 +194,7 @@ SCRIBE_MODELS=/path/to/models cargo test -p gguf --test conformance --profile mu
 See [Configuration](../reference/configuration.md#scribe_models) for how the
 path is resolved.
 
-## 4. Fuzz the parser for ten minutes
+## 5. Fuzz the parser for ten minutes
 
 `fuzz/` is not a workspace member. It needs a nightly toolchain,
 `cargo-fuzz`, and `g++`. It does not change the stable pin in

@@ -6,8 +6,8 @@ terminal before but not necessarily Rust.
 
 Scribe is early in development. Today the workspace builds, the GGUF parser
 is tested, `scribe info` prints the header of a GGUF file, and
-`scribe dump-logits` runs a small generated model on token ids.
-It does not run a real model or generate text yet; the [roadmap](https://github.com/maltemindedal/scribe/issues/1)
+`scribe dump-logits` runs a Llama or Qwen3 model on token ids, slowly.
+It does not generate text yet; the [roadmap](https://github.com/maltemindedal/scribe/issues/1)
 lists what comes next.
 
 ## 1. Install the prerequisites
@@ -67,7 +67,7 @@ cargo test --workspace
 ```
 
 Every `test result:` line reports `ok`. Most crates have no tests yet; the
-GGUF parser's tests do the work. Eleven tests are reported as ignored. Cargo
+GGUF parser's tests do the work. 14 tests are reported as ignored. Cargo
 may print them in a different order:
 
 ```text
@@ -80,6 +80,9 @@ test card_matches_committed_goldens ... ignored, needs the CI models under model
 test seeded_header_mutations_do_not_panic ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test stories260k_every_header_prefix_is_an_error ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test info_matches_the_ci_models ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
+test dump_logits_runs_the_pinned_qwen3_q8_0_file ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf, and an optimised build
+test qwen3_agrees_with_transformers_at_every_layer ... ignored, needs models/Qwen3-0.6B-F32.gguf and its dumps (cargo xtask reference), and --release
+test qwen3_continues_a_prompt_as_transformers_does ... ignored, needs models/Qwen3-0.6B-F32.gguf (cargo xtask reference), and --release
 test vocabularies_match_the_llama_cpp_goldens ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy ... ignored, needs models/reference/llama.cpp dumps (tools/llama.cpp/run.sh)
 ```
@@ -101,9 +104,9 @@ scribe: a from-scratch LLM inference engine
 Usage: scribe <COMMAND>
 
 Commands:
-  dump-logits <MODEL> --ids <IDS> --dump-dir <DIR>
-                 Run an F32 llama model on token ids and write its logits
-                 and activations for `compare`
+  dump-logits <MODEL> --ids <IDS> [--all-positions] [--dump-dir <DIR>]
+                 Run a llama or qwen3 model on token ids, print its top
+                 tokens, and write logits and activations for `compare`
   info [--json] <FILE>
                  Print the metadata and tensor table of a GGUF file
 

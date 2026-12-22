@@ -131,6 +131,7 @@ dump with the evidence it needs.
 | Profile | Compares | Where it runs |
 |---|---|---|
 | `tiny-llama-f32` 1 | The scalar `f32` forward pass on the [generated model](../tiny-model/README.md#reference-results), at 1 and 17 positions, with llama.cpp | `cargo test -p cli --test accept`, in CI on both platforms |
+| `qwen3-0.6b-f32` 1 | The scalar `f32` forward pass on the F32 GGUF of Qwen3-0.6B, at 1, 17, 128 and 1,000 positions, with [Hugging Face](../reference/README.md#accepting) | By hand: `cargo test --release -p cli --test qwen3 -- --ignored transformers` |
 
 Before it scores anything, `accept` checks for every case that:
 
@@ -165,9 +166,7 @@ repeat it. The report prints the SHA-256 of all three.
 ### Adding a profile
 
 Add a profile in the same change as the first test that runs it. These are
-planned and do not exist yet: `f32` against Hugging Face (#23, with the
-[reference](../reference/README.md#accepting) of #20), Q8_0 on the
-same GGUF file (#24), the KV cache (#25) and SIMD against scalar kernels
+planned and do not exist yet: Q8_0 on the same GGUF file (#24), the KV cache (#25) and SIMD against scalar kernels
 (#29 to #31). Asking for one is an error.
 
 1. Decide the reference and its flags. For #24 that includes whether

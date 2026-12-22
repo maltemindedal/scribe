@@ -9,9 +9,9 @@ The goal is to run Qwen3-0.6B Q8_0 on CPU (Apple silicon first, x86-64 too),
 check every layer against reference implementations, and serve an
 OpenAI-compatible API. Scribe is in early development. Today it has the Cargo
 workspace, CI, a GGUF parser that maps model files, align-1 block layouts, a
-scalar `f32` forward pass checked against llama.cpp on a small generated model,
-a token sampler and a tokenizer vocabulary loader. No command uses the last two
-yet.
+scalar `f32` forward pass for Llama and Qwen3 checked against llama.cpp and
+Hugging Face, a token sampler and a tokenizer vocabulary loader. No command uses
+the last two yet.
 The rest of the engine is on the
 [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 
@@ -28,7 +28,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Every `test result:` line reports `ok`, with eleven tests ignored because
+Every `test result:` line reports `ok`, with 14 tests ignored because
 they need a model file or reference dumps. Then run the binary:
 
 ```sh
@@ -59,8 +59,8 @@ println!("{} blocks", q.len());
 [file contract](docs/reference/gguf-parser.md#file-contract).
 
 The `scribe` binary has two commands. `scribe info <FILE>` prints a GGUF file's
-metadata and tensor table. `dump-logits` writes logits and activations for
-comparison with llama.cpp. See the [CLI reference](docs/reference/cli.md).
+metadata and tensor table. `dump-logits` runs a model on token ids and
+writes logits and activations for comparison with llama.cpp or Hugging Face. See the [CLI reference](docs/reference/cli.md).
 
 ## Documentation
 

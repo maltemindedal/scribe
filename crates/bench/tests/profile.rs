@@ -352,11 +352,18 @@ fn an_unknown_profile_or_version_is_refused_and_lists_the_published_ones() {
 /// one, publish a new version. Never update a digest here.
 #[test]
 fn published_profiles_do_not_change() {
-    let pinned = [(
-        "tiny-llama-f32",
-        1,
-        "b3bc2fd242ba88af5ee21cca77187be75940c348700745033726c68f86fd02db",
-    )];
+    let pinned = [
+        (
+            "tiny-llama-f32",
+            1,
+            "b3bc2fd242ba88af5ee21cca77187be75940c348700745033726c68f86fd02db",
+        ),
+        (
+            "qwen3-0.6b-f32",
+            1,
+            "f3384f438ce2f54d15d84716696f54a6e5f732570dc58f1d667606d35519a31a",
+        ),
+    ];
     assert_eq!(profile::PUBLISHED.len(), pinned.len());
     for (published, (name, version, sha256)) in profile::PUBLISHED.iter().zip(pinned) {
         assert_eq!((published.name, published.version), (name, version));

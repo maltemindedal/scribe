@@ -3,7 +3,9 @@
 Rungs 2 and 3 of the verification ladder (#20) compare Scribe with Hugging Face
 `transformers` on Qwen3-0.6B, in float32 with eager attention. This directory
 writes that reference, and an F32 GGUF with the same weights for Scribe to run.
-Scribe cannot run Qwen3 yet ([#23](https://github.com/maltemindedal/scribe/issues/23)).
+It also has two small references that are committed: 64
+[greedy tokens](#greedy-tokens) of Qwen3-0.6B, and the activations of a
+[generated Qwen3 model](#the-generated-qwen3-model) that the ordinary tests use.
 
 Never use a bf16 run of `transformers` as a reference. It differs by about 1e-2
 relative even from a perfect engine.
@@ -172,20 +174,62 @@ flags, differences of about 1e-6 come from the reference.
 
 ## Accepting
 
-No profile is published for this reference yet, because nothing could run it.
-#23 publishes the first one ([how](../llama.cpp/README.md#adding-a-profile)).
-It needs `format = 2`, which [`profile.rs`](../../crates/bench/src/profile.rs)
-describes. For that change:
+The profile `qwen3-0.6b-f32` version 1
+([bounds and calibration](../../crates/bench/profiles/qwen3-0.6b-f32-1.txt))
+decides whether Scribe's `f32` pass agrees with the dumps. This runs all four
+cases and then the [greedy tokens](#greedy-tokens):
 
-- `accept` refuses a reference tensor that the profile leaves out, so the
-  profile lists all 479, and Scribe has to write `Qcur_proj` and `Kcur_proj` too.
-- `bound.near_tie` is the margin below which another top token is no error.
-  The other token has to be part of the tie: its reference logit is less than
-  that below the largest. The report of `accept` then also gives the smallest
-  margin, the number of positions below the bound and those that were excused.
+```sh
+cargo test --release -p cli --test qwen3 -- --ignored transformers
+```
+
+To see each step, write the test dumps yourself and run
+[`accept`](../llama.cpp/README.md#accepting):
+
+```sh
+for n in 1 17 128 1000; do
+  cargo run --release -p cli -- dump-logits models/Qwen3-0.6B-F32.gguf \
+    --ids "$(cat models/reference/hf/Qwen3-0.6B/$n/tokens.txt)" --dump-dir /tmp/scribe-qwen3/$n
+done
+cargo run --release -p bench --bin accept -- qwen3-0.6b-f32 1 models/reference/hf/Qwen3-0.6B /tmp/scribe-qwen3
+```
+
+Measured on 2026-12-22 on arm64 macOS. The NMSE is the largest of any tensor over
+all positions together. `accept` bounds every position by itself, and the worst
+one was 5.1e-9, in `ffn_swiglu-1` at position 355 of 1,000.
+
+| Positions | Largest NMSE | Same top |
+|---|---|---|
+| 1 | 8.0e-13 | 100% |
+| 17 | 5.4e-11 | 100% |
+| 128 | 4.4e-11 | 100% |
+| 1,000 | 1.2e-10 | 100% |
+
+#23 asks for an NMSE below 1e-4. The profile has 1e-6, because rounding K and V
+to F16 gives 1.1e-5 and is not this computation.
+
+A top token that is not the reference's is an error, unless it is part of a
+near-tie: the profile's `bound.near_tie` is 1e-2, and the reference logit of the
+other token has to be less than that below the largest. The report gives the
+smallest margin, the number of positions below the bound and those that were
+excused. None was.
+
+### On another machine
+
+The profile pins the `SHA256SUMS` of the four dumps, and those are from one arm64
+Mac. The F32 GGUF and the token ids are the same everywhere. If the dumps of your machine have other checksums, `accept` refuses them
+before it scores anything. That says nothing about Scribe. You can then:
+
+- Run `compare` on both dumps. It reports the NMSE of every tensor and the KLD,
+  and needs no checksum. It has no verdict for the bounds above.
+- Copy the profile to a new version with the checksums of your dumps, and publish
+  that ([how](../llama.cpp/README.md#adding-a-profile)). Never change version 1.
+
+The greedy tokens and the generated model are committed, so their tests give the
+same answer on every machine.
 
 [`crates/bench/tests/hf_reference.rs`](../../crates/bench/tests/hf_reference.rs)
-proves the gate with #23's bound, NMSE 1e-4. Equal dumps are accepted. A change
+proves the gate with an NMSE bound of 1e-4. Equal dumps are accepted. A change
 above the bound, another checkpoint, another config and other token ids are not.
 By default it uses a small dump that `dump_format.py` writes. This runs the same
 controls on the real dumps, in about a minute:
@@ -194,8 +238,55 @@ controls on the real dumps, in about a minute:
 SCRIBE_HF_REFERENCE="$PWD/models/reference/hf/Qwen3-0.6B" cargo test --release -p bench --test hf_reference
 ```
 
+## Greedy tokens
+
+[`greedy/Qwen3-0.6B.txt`](greedy/Qwen3-0.6B.txt) has 64 tokens that
+`transformers` gives in float32 after the 17 prompt ids of
+[`tools/llama.cpp/tokens/`](../llama.cpp/tokens). Each is the token with the
+largest logit after all the ones before it. The first lines record the run as
+`BUILD_INFO` does, and `prompt=` has the prompt. Then there is a line per token:
+its id, how far its logit is above the next one, and the id of that next token.
+
+[`hf_greedy.py`](hf_greedy.py) writes it. It took 22 s on an arm64 Mac:
+
+```sh
+/tmp/scribe-hf/bin/python tools/reference/hf_greedy.py \
+  models/Qwen3-0.6B-bf16.safetensors models/Qwen3-0.6B-config.json \
+  tools/llama.cpp/tokens/Qwen3-0.6B-Q8_0-17.txt tools/reference/greedy/Qwen3-0.6B.txt
+```
+
+The smallest margin is 0.055, so there is no near-tie and all 64 tokens have to be
+equal. For a prompt with a margin below 1e-2 the test accepts the other token
+of the tie, and goes on with the reference's token.
+
+The prompt was written for this project. The continuation was made by
+[Qwen3-0.6B](https://huggingface.co/Qwen/Qwen3-0.6B), which is licensed under
+Apache-2.0 ([MODELS.md](../../MODELS.md)).
+
+## The generated Qwen3 model
+
+[`tiny-qwen3/tiny_qwen3.rs`](tiny-qwen3/tiny_qwen3.rs) turns the
+[generated `llama` model](../tiny-model/README.md) into a tied `qwen3` one, with
+the same shapes and with weights from the same file. No real model is in it.
+[`tiny-qwen3/reference/`](tiny-qwen3/reference) has what `transformers` computes
+with it at 1 and 17 positions: Q and K after the QK-norm and after RoPE,
+`kqv_out`, `l_out`, `result_norm` and the logits.
+
+[`qwen3_tests.rs`](../../crates/model/src/qwen3_tests.rs) compares every position
+of these with Scribe in the ordinary test run. The largest NMSE is 1.9e-13. It
+also requires that the wrong RoPE pairing and the wrong KV head fail, and at which
+tensor and position. After a change to the generator, write both again:
+
+```sh
+cargo run --locked -p model --example tiny-qwen3 -- models/scribe-tiny-qwen3-f32.gguf
+/tmp/scribe-hf/bin/python tools/reference/tiny_dump.py \
+  models/scribe-tiny-qwen3-f32.gguf tools/reference/tiny-qwen3/reference \
+  tools/tiny-model/reference/1/tokens.txt tools/tiny-model/reference/17/tokens.txt
+```
+
 ## Changing a version
 
 Edit `requirements.txt`, run the command again and repeat the comparison with
 llama.cpp on the F32 GGUF. `scribe-dump` needs `-nr -ctk f32 -ctv f32 -fa off`.
-A new version is a new reference for any profile.
+A new version is a new reference for any profile. Write the greedy tokens and the
+dumps of the generated model again too.

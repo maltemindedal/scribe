@@ -17,6 +17,7 @@ if [ -n "${SCRIBE_EAGER_READ:-}" ]; then
 fi
 if [[ " $* " == *' --profile mutation '* ]]; then
   [ "$scenario" = missing ] || echo 'test seeded_header_mutations_do_not_panic ... ok'
+  [ "$scenario" = no-qwen3 ] || echo 'test dump_logits_runs_the_pinned_qwen3_q8_0_file ... ok'
   exit 0
 fi
 for name in parses_qwen3_0_6b_q8_0 tensor_bytes_over_every_qwen3_tensor_is_a_lookup \
@@ -50,6 +51,7 @@ check() {
 }
 check baseline 0 'RESULT: PASS (model-test)'
 check missing 1 'FAIL missing passing test seeded_header_mutations_do_not_panic'
+check no-qwen3 1 'FAIL missing passing test dump_logits_runs_the_pinned_qwen3_q8_0_file'
 check accepted 1 'FAIL eager populate unexpectedly succeeded'
 check tool 1 'FAIL eager control failed without the expected VmRSS assertion'
 check skip 1 'FAIL unexpected skip'

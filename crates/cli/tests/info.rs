@@ -174,9 +174,9 @@ Tensors: 5 (dims in ggml order, offsets from the tensor data offset)
 
 Types: 3 (88 bytes of tensor data)
   type  tensors  bytes   share  recognized  view  kernel
-  q8_0        1     68  77.27%  yes         yes   embedding_row
+  q8_0        1     68  77.27%  yes         yes   decoded
   f32         3     16  18.18%  yes         yes   full
-  f16         1      4   4.55%  yes         yes   none
+  f16         1      4   4.55%  yes         yes   decoded
 "#;
 
 const JSON: &str = r#"{
@@ -210,9 +210,9 @@ const JSON: &str = r#"{
   ],
   "tensor_bytes": "88",
   "types": [
-    {"type": "q8_0", "tensors": 1, "bytes": "68", "percent": 77.27, "recognized": true, "view": true, "kernel": "embedding_row"},
+    {"type": "q8_0", "tensors": 1, "bytes": "68", "percent": 77.27, "recognized": true, "view": true, "kernel": "decoded"},
     {"type": "f32", "tensors": 3, "bytes": "16", "percent": 18.18, "recognized": true, "view": true, "kernel": "full"},
-    {"type": "f16", "tensors": 1, "bytes": "4", "percent": 4.55, "recognized": true, "view": true, "kernel": "none"}
+    {"type": "f16", "tensors": 1, "bytes": "4", "percent": 4.55, "recognized": true, "view": true, "kernel": "decoded"}
   ]
 }
 "#;
@@ -495,8 +495,8 @@ fn types_are_sorted_by_bytes_and_ties_keep_file_order() {
         .tensor("c", T_Q8_0, &[32], 34);
     let out = stdout(info(&[], &scratch.file(&file.bytes())));
     let rows = "
-  q8_0        1     34  80.95%  yes         yes   embedding_row
-  f16         1      4   9.52%  yes         yes   none
+  q8_0        1     34  80.95%  yes         yes   decoded
+  f16         1      4   9.52%  yes         yes   decoded
   f32         1      4   9.52%  yes         yes   full
 ";
     assert!(out.ends_with(rows), "{out}");
@@ -537,19 +537,19 @@ fn every_ggml_type_is_described() {
         names
     };
     assert_eq!(find("yes", "full"), ["f32"]);
-    assert_eq!(find("yes", "embedding_row"), ["q8_0"]);
+    assert_eq!(find("yes", "decoded"), ["bf16", "f16", "q8_0"]);
     let loads = [
-        "bf16", "f16", "f64", "i16", "i32", "i64", "i8", "q2_K", "q3_K", "q4_0", "q4_1", "q4_K",
-        "q5_0", "q5_1", "q5_K", "q6_K", "q8_K",
+        "f64", "i16", "i32", "i64", "i8", "q2_K", "q3_K", "q4_0", "q4_1", "q4_K", "q5_0", "q5_1",
+        "q5_K", "q6_K", "q8_K",
     ];
     assert_eq!(find("yes", "none"), loads);
-    assert_eq!(find("no", "none").len(), types.len() - loads.len() - 2);
+    assert_eq!(find("no", "none").len(), types.len() - loads.len() - 4);
 }
 
-/// The `kernel` column is written by hand. This fails when `model` starts to
-/// run one of these types while the column does not call it `full`.
+/// The `kernel` column is written by hand. This fails when `model` runs one of
+/// these types while the column says `none`, and the other way round.
 #[test]
-fn only_types_with_a_full_kernel_run() {
+fn the_kernel_column_says_which_types_run() {
     let scratch = Scratch::new("kernel");
     let tiny = tiny_model::TinyModel::new();
     for ty in [
@@ -593,11 +593,14 @@ fn only_types_with_a_full_kernel_run() {
         let row = out
             .lines()
             .rfind(|l| l.split_whitespace().next() == Some(ty.name()));
-        if row.unwrap().ends_with("  full") {
+        if !row.unwrap().ends_with("  none") {
             assert!(ran.status.success(), "{ty}: {ran:?}");
         } else {
             let err = stderr(ran);
-            assert!(err.contains("F32 to run"), "{ty}: {err}");
+            assert!(
+                err.contains("is not supported yet, only f32"),
+                "{ty}: {err}"
+            );
         }
     }
 }

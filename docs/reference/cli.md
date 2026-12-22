@@ -85,7 +85,7 @@ Three columns say how far Scribe supports a type:
 |---|---|
 | `recognized` | The parser knows the type's size and layout. This is always `yes`, because the parser rejects a file with any other type. |
 | `view` | `yes` if a Scribe load hands out tensors of this type. It does for every type except `iq*`, `tq*`, `q8_1`, `q1_0`, `q2_0`, `mxfp4` and `nvfp4` ([ADR 0003](../architecture/decisions/0003-mmap-and-align-1-blocks.md)). |
-| `kernel` | Which operations of the forward pass Scribe has for the type. `full`: all of them, today only for `f32`. `embedding_row`: only the lookup of an embedding row, today for `q8_0`. `model` runs only `f32` weights and does not use it, so such a model does not run. `none`: none of them. A type with `none` can still have a scalar dequantiser in `kernels`. That does not count, because it only decodes blocks and `model` does not use it. |
+| `kernel` | How the forward pass uses weights of the type. `full`: directly, today only `f32`. `decoded`: `model` turns them into `f32` while loading, today `f16`, `bf16` and `q8_0`. `none`: `model` does not run them. A type with `none` can still have a scalar dequantiser in `kernels`. |
 
 ### Escaping
 
@@ -144,23 +144,31 @@ without a message and exits 0.
 ## `dump-logits`
 
 ```text
-scribe dump-logits <MODEL> --ids <IDS> --dump-dir <DIR>
+scribe dump-logits <MODEL> --ids <IDS> [--all-positions] [--dump-dir <DIR>]
 ```
 
-Runs token ids through a model from position 0 and writes the logits of every
-position and every activation to a directory that `compare` can read. It is for
-checking the numerics, for example with the
-[generated test model](../../tools/tiny-model/README.md).
+Runs token ids through a model from position 0 and prints the largest logits.
+With `--dump-dir` it also writes the logits of every position and every
+activation to a directory that `compare` can read. It is for checking the
+numerics, for example with the
+[generated test model](../../tools/tiny-model/README.md) or with
+[Qwen3-0.6B in float32](../../tools/reference/README.md#accepting).
 
 | Argument | Meaning |
 |---|---|
-| `<MODEL>` | A GGUF file. Only the `llama` architecture with F32 weights loads. Without `output.weight`, the output uses the token embedding. |
+| `<MODEL>` | A GGUF file of the `llama` or `qwen3` architecture. Its matrices can be F32, F16, BF16 or Q8_0, and are decoded to `f32` while loading. Its norms have to be F32. Without `output.weight`, the output uses the token embedding. |
 | `--ids <IDS>` | Token ids separated by commas or whitespace, such as `1,2,3`. |
-| `--dump-dir <DIR>` | Output directory, created if needed. Files with the same names are overwritten. |
+| `--all-positions` | Print a line for every position, and not only for the last. |
+| `--dump-dir <DIR>` | Output directory, created if needed. Files with the same names are overwritten. It gets every position, with or without `--all-positions`. |
 
-All three are required, in any order. On success it prints one line and exits 0:
+The model and `--ids` are required. The arguments can be in any order. On
+success the command exits 0. It prints a line per position with the position and
+its five largest logits as `id:logit`, separated by tabs, the largest first.
+Equal logits are in the order of their ids, and a NaN comes before any number.
+With `--dump-dir`, one more line follows:
 
 ```text
+16	50:2.696906	64:2.351068	41:2.328799	68:2.2063825	97:1.9198759
 wrote 41 activations and logits [100 x 17] to /tmp/scribe-17
 ```
 
@@ -170,7 +178,10 @@ tensor, under llama.cpp's names
 `Kcur`, `Vcur`, `kqv_out`, `attn_out`, `ffn_inp`, `ffn_norm`, `ffn_gate`,
 `ffn_up`, `ffn_swiglu`, `ffn_out` and `l_out`, each with `-<layer>`, then
 `result_norm`, `result_output` and `logits`. `Qcur` and `Kcur` are the values
-after RoPE.
+after RoPE. A `qwen3` model also has `Qcur_proj` and `Kcur_proj`, before the
+QK-norm, and `Qcur_normed` and `Kcur_normed`, between the QK-norm and RoPE.
+Each file is written as soon as its tensor is computed, and `index.tsv` after the
+last one. An interrupted run leaves no index, so `compare` cannot read half a dump.
 
 Three more files record the run, for [`accept`](../../tools/llama.cpp/README.md#accepting):
 `tokens.txt` with the ids, `BUILD_INFO` with the compiler, target, instruction
@@ -179,6 +190,9 @@ set, threads, architecture, numerical mode and the SHA-256 of `<MODEL>`, and
 
 It reads the whole model into memory, so changing the file afterwards does not
 affect the run, and `BUILD_INFO` has the hash of the bytes that were used.
+There is no KV cache, and the logits of all positions are in memory together. The
+F32 file of Qwen3-0.6B at 1,000 positions took a minute and 4.6 GB in a release
+build on an arm64 Mac.
 
 Errors go to stderr as `error: <message>` with exit code 1. The model and the
 ids are checked before anything is written. The command rejects:
@@ -186,12 +200,15 @@ ids are checked before anything is written. The command rejects:
 - a file over the [default limit](gguf-parser.md#opening-a-file) of 4 GiB,
   which no option raises, one that changes length while it is read, and a pipe
   or a device;
-- a file that is not valid GGUF, or another architecture;
-- a missing or out-of-range metadata value, any `llama.*` key it does not
-  read, such as `llama.rope.scaling.type`, and any `prism.hadamard.*` or
+- a file that is not valid GGUF, or another architecture, such as `qwen2`;
+- a missing or out-of-range metadata value, any key under the architecture's
+  prefix that it does not read, such as `llama.rope.scaling.type`, and any `prism.hadamard.*` or
   `general.tensor_extra.*` key;
 - one file of a model that is split into several (`split.count` above 1);
-- a missing tensor, a wrong shape, a type other than F32, and any tensor the
+- a missing tensor, a wrong shape, a norm that is not F32, and any tensor the
   forward pass would ignore, such as `rope_freqs.weight`;
-- no ids, more ids than `llama.context_length`, and an id outside the
-  vocabulary.
+- a matrix of any other type, before any weight is decoded. For a type that is
+  valid in such a file, such as Q4_K, the message names every type of the file
+  that does not run. For one that is not, such as I32, it names the tensor;
+- no ids, more ids than the `context_length` of the model, and an id outside the
+  vocabulary, with its position.
