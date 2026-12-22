@@ -135,7 +135,7 @@ fn log_softmax(row: &[f32]) -> Vec<f64> {
 /// ordered rather than skipped (`kld` rejects NaN before it gets here). On a
 /// near-tie the winner can flip under tiny noise, which is why same-top is a
 /// percentage and not a hard requirement.
-fn argmax(row: &[f32]) -> usize {
+pub(crate) fn argmax(row: &[f32]) -> usize {
     let mut best = 0;
     for (i, v) in row.iter().enumerate() {
         if v.total_cmp(&row[best]).is_gt() {

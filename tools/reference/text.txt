@@ -1,0 +1,37 @@
+
+The apprentice kept a notebook of her own. On the first page she had copied the timetable of the
+lamp, and on the pages after it she wrote what the log book had no room for: that the fog of the
+12th of March tasted of iron, that the seal with the scarred nose had come back, and that the
+stairs were 217 and not 216, because the lowest one lay under the sand. She counted them twice
+more, once going up and once coming down, and was pleased when the numbers agreed.
+
+In April the harbour office sent a letter with three questions. How much oil had the station used
+since the new year? How many nights had the lamp been dark, and for how long? Would the keeper
+kindly return the brass key, number 48, which had been lent to him nineteen years ago? The keeper
+read it aloud, laughed at the last line, and took the key down from its nail. "They never forget
+anything," he said. "They only forget to answer." She wrote the reply that evening:
+
+    oil used:      1,340 litres (11.2 per night)
+    dark nights:   2, for 40 and 95 minutes
+    key no. 48:    enclosed
+
+Skeppare från Göteborg kallade platsen för Fyren vid världens ände. Pour les pêcheurs bretons,
+c'était simplement « la vieille lampe ». 渔民们说，那盏灯从来没有熄灭过。 She collected the names as other
+people collect shells, and by midsummer she had twenty-six of them, in nine languages.
+
+To pass the winter she built a small machine that rang a bell when the lens stopped turning. It
+had one rule, which she had first written as a line of code on the back of an envelope:
+
+    if (now - last_turn > 90) { ring(bell); last_turn = now; }
+
+The keeper did not trust it. For a week he sat beside it every night with his watch in his hand,
+and every night the bell stayed silent, because the lens never stopped. On the eighth night he held
+the lens still with his palm and counted. At ninety-one seconds the bell rang, and he nodded, took
+off his cap and went to bed. A test that cannot fail, he told her in the morning, is only a way of
+saying please. After that he slept until dawn, and she wrote the time, the weather and the state of
+the lamp in the log book, in the same words that he had always used.
+
+Years later, when the station had been given an electric lamp and a telephone, visitors would ask
+her what the work had been like. She told them about the stairs and the seal, and about the letter
+with three questions. Then she showed them the first log book, open at a page like any other, and
+let them read the same four lines again and again until they began to see how much had changed.

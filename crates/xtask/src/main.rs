@@ -3,14 +3,16 @@
 //! Today: `cargo xtask models fetch`, which downloads the pinned test
 //! models listed in `models.toml` into `models/` and verifies
 //! their SHA-256; `cargo xtask docs-check [root]`, which checks the prose
-//! against the code (see `docs.rs`); and `cargo xtask pr-check`, which checks
-//! a pull request's merge-method section.
+//! against the code (see `docs.rs`); `cargo xtask pr-check`, which checks
+//! a pull request's merge-method section; and `cargo xtask reference`, which
+//! writes the Hugging Face reference dumps (see `reference.rs`).
 #![forbid(unsafe_code)]
 
 mod docs;
 mod fetch;
 mod manifest;
 mod pr_check;
+mod reference;
 mod sha256;
 
 use std::path::PathBuf;
@@ -22,6 +24,7 @@ const HELP: &str = "\
 Usage: cargo xtask models fetch [--set ci|all] [--cache-dir DIR]
        cargo xtask docs-check [root]
        cargo xtask pr-check --base SHA --head SHA [--body-file PATH]
+       cargo xtask reference [--python PATH]
 
 Downloads the pinned test models into models/ (or $SCRIBE_MODELS) and
 verifies size and SHA-256. Files that are already present and valid are
@@ -42,6 +45,11 @@ pr-check fails (exit 1, one line per error) unless the pull request body has
 a `## Merge method` section that names merge, squash or rebase, gives a
 reason, and fits the commits in base..head. The body is read from
 --body-file, else from $PR_BODY.
+
+reference runs Qwen3-0.6B in Hugging Face transformers and writes its
+activations to models/reference/hf/, and the same weights as an F32 GGUF.
+It needs `models fetch --set all` and a Python with the packages in
+tools/reference/requirements.txt (--python, default python3).
 ";
 
 fn main() -> ExitCode {
@@ -70,6 +78,13 @@ fn main() -> ExitCode {
             }
         }
         ["pr-check", rest @ ..] => run_pr_check(rest),
+        ["reference", rest @ ..] => match reference::run(rest, &repo_root(), &models_dir()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::FAILURE
+            }
+        },
         _ => {
             eprintln!("error: unrecognised arguments\n\n{HELP}");
             ExitCode::from(2)

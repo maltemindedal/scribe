@@ -16,6 +16,7 @@ These docs cover only what is built.
 | Document | Covers | For |
 |---|---|---|
 | [llama.cpp reference dumps](../tools/llama.cpp/README.md) | Building llama.cpp at the pinned commit, dumping activations and logits, and comparing them by NMSE and KL divergence. | Contributors |
+| [Hugging Face reference dumps](../tools/reference/README.md) | Writing the float32 activations of Qwen3-0.6B and an F32 GGUF with the same weights, and how they compare with llama.cpp. | Contributors |
 | [Generated test model](../tools/tiny-model/README.md) | Writing the small F32 model that checks the forward pass, and regenerating its llama.cpp reference. | Contributors |
 | [Dequantiser fixtures](../crates/kernels/tests/golden/README.md) | Regenerating the gguf-py results that check the scalar dequantisers, and where the samples come from. | Contributors |
 | [Running the model tests](guides/running-the-model-tests.md) | Downloading the pinned test models with `cargo xtask models fetch` and running the ignored tests against them. | Contributors |

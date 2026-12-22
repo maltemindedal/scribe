@@ -51,7 +51,7 @@ manifest restores it.
 | stories15M-q8_0 | ci | [`ggml-org/tiny-llamas`](https://huggingface.co/ggml-org/tiny-llamas) | Not declared (see below) | 26,671,328 B | First quantised file. |
 | SmolLM2-135M-Instruct Q8_0 | ci | [`bartowski/SmolLM2-135M-Instruct-GGUF`](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF) | Apache-2.0 | 144,811,360 B | First chat model. |
 | Qwen3-0.6B Q8_0 | ci | [`Qwen/Qwen3-0.6B-GGUF`](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF) | Apache-2.0 | 639,446,688 B | Primary acceptance model; used by the parser's ignored test `parses_qwen3_0_6b_q8_0`. |
-| Qwen3-0.6B safetensors (bf16) | all | [`Qwen/Qwen3-0.6B`](https://huggingface.co/Qwen/Qwen3-0.6B) | Apache-2.0 | 1,503,300,328 B | Hugging Face float32 reference only ([#20](https://github.com/maltemindedal/scribe/issues/20)). Saved as `Qwen3-0.6B-bf16.safetensors`. |
+| Qwen3-0.6B safetensors (bf16) | all | [`Qwen/Qwen3-0.6B`](https://huggingface.co/Qwen/Qwen3-0.6B) | Apache-2.0 | 1,503,300,328 B | Hugging Face float32 reference only. Saved as `Qwen3-0.6B-bf16.safetensors`. [`cargo xtask reference`](tools/reference/README.md) reads it. |
 | Qwen2.5-0.5B-Instruct Q4_K_M | all | [`Qwen/Qwen2.5-0.5B-Instruct-GGUF`](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) | Apache-2.0 | 491,400,032 B | Mixed-quant file for [#42](https://github.com/maltemindedal/scribe/issues/42). |
 
 _As of 2026-10; source of truth: `crates/xtask/models.toml`, whose values come
