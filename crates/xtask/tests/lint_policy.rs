@@ -11,6 +11,9 @@
 //! the same test also checks where code comes from: a member may depend only
 //! on what `ALLOWED` lists for it, and a workspace crate only by its path in
 //! `crates/`. Syntax this file does not understand is a failure.
+//!
+//! `graph.rs` checks the same lists against the graph that Cargo resolves, and
+//! `requirements.rs` runs the tests that `requirements.toml` names.
 
 #![allow(
     clippy::expect_used,
@@ -20,6 +23,13 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
+
+#[path = "lint_policy/graph.rs"]
+mod graph;
+#[path = "lint_policy/json.rs"]
+mod json;
+#[path = "lint_policy/requirements.rs"]
+mod requirements;
 
 const UNSAFE_CRATES: &[&str] = &["kernels", "mapfile"];
 
@@ -67,9 +77,26 @@ const ALLOWED: &[Allowed] = &[
     },
 ];
 
-/// The names in `ALLOWED` that come from crates.io. Every other name is a
-/// workspace crate and needs its `path`.
-const THIRD_PARTY: &[&str] = &["fancy-regex", "memmap2"];
+/// The names in `ALLOWED` that come from crates.io, each with every package
+/// that it brings in, on any platform. Every other name is a workspace crate
+/// and needs its `path`.
+const THIRD_PARTY: &[(&str, &[&str])] = &[
+    // No build compiles `aho-corasick` and `memchr` today. Cargo's graph and
+    // Cargo.lock have them because `regex-automata` names them in weak
+    // features, such as `memchr?/std`.
+    (
+        "fancy-regex",
+        &[
+            "aho-corasick",
+            "bit-set",
+            "bit-vec",
+            "memchr",
+            "regex-automata",
+            "regex-syntax",
+        ],
+    ),
+    ("memmap2", &["libc"]),
+];
 
 const DEPENDENCY_TABLES: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
 
@@ -167,8 +194,8 @@ enum Value {
     Table,
     Text(String),
     List(Vec<String>),
-    /// A number, a boolean or a date.
-    Bare,
+    /// A number, a boolean or a date, as written.
+    Bare(String),
 }
 
 /// A value and the full path of its key, so that `[a.b]` with `c = 1`,
@@ -246,8 +273,7 @@ impl Line<'_> {
         } else if self.0.starts_with(['"', '\'']) {
             Value::Text(self.string()?)
         } else {
-            self.word(|c| c.is_whitespace() || ",]}#\"'".contains(c))?;
-            Value::Bare
+            Value::Bare(self.word(|c| c.is_whitespace() || ",]}#\"'".contains(c))?)
         };
         out.push((path, value));
         Some(())
@@ -360,7 +386,7 @@ fn dependency_problems(
         Some(_) => out.push(format!(
             "`{dep}`: `path` must be `../{dep}`. A crate outside crates/ takes no workspace lints, and no check reads its manifest."
         )),
-        None if listed && !THIRD_PARTY.contains(&dep) => out.push(format!(
+        None if listed && !THIRD_PARTY.iter().any(|(name, _)| *name == dep) => out.push(format!(
             "`{dep}` has no `path`. A workspace crate needs `path = \"../{dep}\"`; a crates.io package must be in `THIRD_PARTY`."
         )),
         None => {}

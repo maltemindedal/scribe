@@ -1,0 +1,69 @@
+# Rules that must not break, each with the tests that show it. Read by
+# crates/xtask/tests/lint_policy/requirements.rs, which also runs the tests.
+#
+# id        lowercase words with hyphens. Never reuse or rename one.
+# issue     the GitHub issue that introduced the rule
+# owner     the crate that has to keep it
+# status    implemented, or planned. A planned rule names no tests and is
+#           never reported as verified.
+# test      a test in which correct input is accepted
+# negative  a test in which input that breaks the rule is rejected
+#
+# A test is `<crate>/<lib or file in tests/>/<name>`. It must run without
+# model files: an ignored test does not count.
+
+[[requirement]]
+id = "gguf-tensor-data-inside-file"
+issue = 7
+owner = "gguf"
+status = "implemented"
+test = "gguf/strictness/tensor_bytes_are_that_tensors_span"
+negative = "gguf/strictness/tensor_data_past_end_of_file"
+
+[[requirement]]
+id = "gguf-tensor-data-packed"
+issue = 7
+owner = "gguf"
+status = "implemented"
+test = "gguf/strictness/valid_file_parses"
+negative = "gguf/strictness/gap_between_tensors"
+
+[[requirement]]
+id = "gguf-tensor-size-no-overflow"
+issue = 7
+owner = "gguf"
+status = "implemented"
+test = "gguf/strictness/valid_file_parses"
+negative = "gguf/strictness/shape_overflow"
+
+[[requirement]]
+id = "gguf-counts-bounded-by-file"
+issue = 7
+owner = "gguf"
+status = "implemented"
+test = "gguf/strictness/valid_file_parses"
+negative = "gguf/strictness/huge_counts_fail_before_allocating"
+
+[[requirement]]
+id = "gguf-row-whole-blocks"
+issue = 7
+owner = "gguf"
+status = "implemented"
+test = "gguf/strictness/valid_file_parses"
+negative = "gguf/strictness/row_must_be_a_whole_number_of_blocks"
+
+[[requirement]]
+id = "gguf-block-view-matches-type"
+issue = 8
+owner = "gguf"
+status = "implemented"
+test = "gguf/strictness/views_share_the_bytes_of_either_storage"
+negative = "gguf/strictness/tensor_blocks_rejects_a_type_mismatch"
+
+[[requirement]]
+id = "kernels-cast-whole-blocks"
+issue = 8
+owner = "kernels"
+status = "implemented"
+test = "kernels/lib/block::tests::cast_blocks_views_exact_blocks_without_copying"
+negative = "kernels/lib/block::tests::cast_blocks_rejects_a_partial_block"

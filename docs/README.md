@@ -63,7 +63,8 @@ These live at the repository root, where GitHub looks for them.
 
 | Document | Covers | For |
 |---|---|---|
-| [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Development setup, the checks CI runs, test layout, conventions, issue labels and pull requests. | Contributors |
+| [`CONTRIBUTING.md`](../CONTRIBUTING.md) | Development setup, the checks CI runs, working in parallel, changing policies, pins and thresholds, test layout, conventions, issue labels and pull requests. | Contributors |
 | [`CODE_OF_CONDUCT.md`](../CODE_OF_CONDUCT.md) | Expected behaviour in the project and how to report a violation. | Everyone |
 | [`SECURITY.md`](../SECURITY.md) | How to report a vulnerability privately, and what is in scope. | Security researchers |
 | [`AGENTS.md`](../AGENTS.md) | Commands, conventions and doc rules for LLM coding agents working in this repo. | Coding agents |
+| `AGENTS.md` of [`kernels`](../crates/kernels/AGENTS.md), [`mapfile`](../crates/mapfile/AGENTS.md) and [`gguf`](../crates/gguf/AGENTS.md) | The rules that apply only in that crate. | Coding agents and contributors |

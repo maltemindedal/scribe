@@ -1,16 +1,17 @@
 # AGENTS.md
 
 Scribe is a from-scratch LLM inference engine in Rust, built in milestones from
-the [roadmap issue #1](https://github.com/maltemindedal/scribe/issues/1). Today
-its eleven crates include the GGUF parser, owned and mapped files, block
-layouts, a scalar `f32` forward pass, token sampler, CLI, comparison tools and
-xtask. A change has to keep every check green on both x86-64 Linux and arm64 macOS, keep
-`unsafe` where it is allowed, and leave the docs matching the code.
+the [roadmap issue #1](https://github.com/maltemindedal/scribe/issues/1).
+[The architecture overview](docs/architecture/overview.md#crates) says what each
+of its eleven crates does today. `engine` and `server` are stubs. A change has to
+keep every check green on both x86-64 Linux and arm64 macOS, keep `unsafe` where
+it is allowed, and leave the docs matching the code.
 
 Scribe targets Unix only (Linux, macOS, and other Unix). Windows isn't
-supported. `mapfile` doesn't build there, because `memmap2` 0.9.12 gates
-`Advice`, `advise`, and `lock` behind `cfg(unix)`. `gguf` depends on
-`mapfile`, so it doesn't build there either.
+supported: `mapfile` doesn't build there, and `gguf` needs it.
+
+`crates/kernels`, `crates/mapfile` and `crates/gguf` have an `AGENTS.md` with
+the rules that apply only there.
 
 ## Commands
 
@@ -31,31 +32,36 @@ cargo fetch --locked
 - `pr` requires all four local CI models and fails on any skipped step.
   CI runs its two phases around the cache restore on both architectures.
   The PR body check runs separately.
+- The [skill](.agents/skills/verify-scribe/SKILL.md) describes the other modes.
+- [Crate boundaries](docs/architecture/overview.md#boundaries-enforced-in-code)
+  and critical requirements only:
+  `cargo test --locked -p xtask --test lint_policy`.
 - Rust 1.99.1 is pinned in `rust-toolchain.toml`. Install it with
   `rustup toolchain install`.
 - Single test: `cargo test --locked -p gguf --test strictness <name>`.
-- Use a separate absolute `SCRIBE_MODELS` directory per worktree. See
-  [model tests](docs/guides/running-the-model-tests.md) for focused checks.
-- Use one [target directory](docs/reference/configuration.md#target-directory) per worktree.
+- Use one worktree per task, each with its own target directory and an absolute
+  `SCRIBE_MODELS`, if you set one. See
+  [working in parallel](CONTRIBUTING.md#working-in-parallel).
+- Focused checks with real models:
+  [model tests](docs/guides/running-the-model-tests.md).
 
 ## Conventions
 
 - `unsafe` only in `kernels` and `mapfile`. The workspace lints forbid
   `unsafe_code`, and every other crate takes them with
   `[lints] workspace = true` and has `#![forbid(unsafe_code)]`. A new crate
-  needs that `[lints]` table. `kernels` and `mapfile` copy the workspace lint
-  tables without `unsafe_code`; `crates/xtask/tests/lint_policy.rs` fails
-  when a manifest breaks this. Code that needs `unsafe` goes into one of those two crates
-  behind a safe function, never behind `#[allow(unsafe_code)]`. The workspace
-  denies `unsafe_op_in_unsafe_fn`.
+  needs that `[lints]` table. Code that needs `unsafe` goes into one of those
+  two crates behind a safe function, never behind `#[allow(unsafe_code)]`.
 - Library code avoids the usual panic sites: the workspace denies
   `clippy::unwrap_used`, `clippy::expect_used`, `clippy::panic`,
-  `clippy::todo` and `clippy::unimplemented`, and `clippy.toml` bans a few
-  calls (see `docs/reference/configuration.md`). `clippy::unreachable` is
-  denied too, also in tests; indexing, `assert!` and arithmetic overflow are not.
-  Tests are exempt; an integration
-  test file adds a crate-level `#![allow(..., reason = "...")]`. Any other
-  exception is `#[expect(lint, reason = "...")]` on the smallest item.
+  `clippy::todo`, `clippy::unimplemented` and `clippy::unreachable`, and
+  `clippy.toml` bans a few calls (see
+  [workspace settings](docs/reference/configuration.md#workspace-settings)).
+  Tests may use the first three. An integration test file needs a crate-level
+  `#![allow(..., reason = "...")]` for that. The other three and the banned
+  calls apply to tests too. Any other exception is
+  `#[expect(lint, reason = "...")]` on the smallest item. Indexing, `assert!`
+  and arithmetic overflow are not denied.
 - Load weights with `GgufFile::open`, which reads the file into owned memory
   up to a limit. Use `GgufFile::map` only where nothing can write or truncate
   the file, and outside tests say so at the call. Inspect a file with
@@ -69,14 +75,19 @@ cargo fetch --locked
   Its tests also use `fancy-regex`, which adds `aho-corasick`, `bit-set`,
   `bit-vec`, `memchr`, `regex-automata` and `regex-syntax` to `Cargo.lock`.
   No other third-party dependencies. `engine` has no HTTP and no JSON.
-  `server` is the only crate allowed `serde_json`.
+  `server` is the only crate allowed `serde_json`. Apart from `cli`, no crate
+  ships `bench` or `xtask`.
   To allow a new dependency, add it to `ALLOWED` in
-  `crates/xtask/tests/lint_policy.rs`, and to `THIRD_PARTY` there when it
-  comes from crates.io. An entry covers one crate and one kind of table.
+  `crates/xtask/tests/lint_policy.rs`. When it comes from crates.io, add it to
+  `THIRD_PARTY` there too, with every package it brings in. An entry covers one
+  crate and one kind of table.
 - Never commit model files (`/models/`, `*.gguf` are gitignored).
-- Every check must be shown to be able to fail: for a new validation rule, add
-  a test in the style of `crates/gguf/tests/strictness.rs` (a valid file
-  changed in exactly one place) and confirm it goes red with the rule disabled.
+- Every check must be shown to be able to fail: add a test for it and confirm
+  that the test goes red with the check disabled.
+- `crates/xtask/requirements.toml` names the tests of critical rules. When you
+  rename such a test, change its entry.
+- Changing a policy, a pin or a threshold follows
+  [its own review](CONTRIBUTING.md#changing-a-policy-a-pin-or-a-threshold).
 - Pull requests use `.github/pull_request_template.md` and say `Closes #N`.
   `cargo xtask pr-check` enforces the `## Merge method` section in CI.
 
@@ -136,8 +147,6 @@ Issues are tracked in GitHub Issues for `maltemindedal/scribe`. The roadmap,
 
 ### Labels
 
-`ready-for-agent` (fully specified), `needs-decision` (waits for a maintainer
-decision), `blocked` (waits for another issue or an external dependency),
-`priority: high`, `priority: medium` and `priority: low`, plus the triage
-labels `needs-triage`, `needs-info`, `ready-for-human` and `wontfix`.
-Milestones are GitHub milestones, not labels.
+`ready-for-agent` marks a fully specified issue.
+[CONTRIBUTING.md](CONTRIBUTING.md#issues-and-pull-requests) explains the other
+labels. Milestones are GitHub milestones, not labels.
