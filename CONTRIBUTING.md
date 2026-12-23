@@ -66,6 +66,28 @@ arm64 macOS for PRs and pushes to main, with warnings denied and locked builds.
 The merge-method check runs separately. The verifier prints its private
 evidence path. Report failures and skips, including which platform you ran.
 
+### Crate boundaries and critical requirements
+
+```sh
+cargo test --locked -p xtask --test lint_policy
+```
+
+This also runs in `cargo test --workspace`. It needs no network after
+`cargo fetch --locked`, and it checks two things:
+
+- **Boundaries.** The manifest of every workspace member and Cargo's resolved
+  graph match the lists in
+  [`lint_policy.rs`](crates/xtask/tests/lint_policy.rs), and the
+  [boundaries](docs/architecture/overview.md#boundaries-enforced-in-code) hold.
+  To add a dependency, add it to `ALLOWED`. When it comes from crates.io, add a
+  line to `THIRD_PARTY` too, with every package it brings in.
+- **Requirements.** [`requirements.toml`](crates/xtask/requirements.toml) lists
+  critical rules with their issue, their owner, a test that accepts correct
+  input and a test that rejects wrong input. The check runs those tests and
+  requires each to pass. A test that is missing, renamed or ignored fails it. A
+  `planned` rule names no tests and is never reported as verified. The comment
+  at the top of the file describes each key.
+
 ## Scheduled checks
 
 The [weekly workflow](.github/workflows/scheduled.yml) checks correctness
@@ -103,6 +125,43 @@ cargo run --locked -p xtask -- docs-check
 "$verify" test
 ```
 
+## Working in parallel
+
+- **One worktree or clone per task.** Give each its own branch, target directory
+  and models directory. The defaults do that. A shared
+  [target directory](docs/reference/configuration.md#target-directory) can run a
+  program that was built from another worktree. To share downloads, use the
+  [model cache](MODELS.md#reuse-downloads-across-worktrees), not `SCRIBE_MODELS`.
+- **Leave other work alone.** Do not stash, discard or overwrite changes that are
+  not yours. The stash is shared by all worktrees of a repository.
+- **One owner per shared file.** Before you start, agree which task edits a file
+  that several need, such as `Cargo.lock`, `lint_policy.rs`, `AGENTS.md` or the
+  verifier. Another task that needs a change there keeps it to its own lines and
+  says so in its PR. The PR that merges last rebases, and brings the shared text
+  up to date with what has landed.
+
+## Changing a policy, a pin or a threshold
+
+These decide what the other checks accept, so a green run does not show that such
+a change is right. This covers the lints and lists in `lint_policy.rs` and
+`clippy.toml`, `requirements.toml`, every pinned version or hash, and every
+bound that a test or acceptance profile compares with.
+
+The PR states the old and the new value, the reason, and the evidence: for a
+threshold, the measured value and a wrong result that the new bound still
+rejects. The reviewer checks that
+
+- the change is needed, and is not there to make a failing check pass;
+- the check still fails for a wrong input, with the run shown in the PR;
+- a new entry in `ALLOWED` or `THIRD_PARTY` is as narrow as it can be, and a new
+  exception to a boundary says why;
+- a removed or `planned` requirement did not lose a working test.
+
+[Changing a pin](MODELS.md#changing-a-pin) has the steps for a model,
+[changing a version](tools/reference/README.md#changing-a-version) those for the
+Hugging Face reference, and [adding a profile](tools/llama.cpp/README.md#adding-a-profile)
+those for an acceptance bound. A published profile never changes.
+
 ## Test layout
 
 | Location | Scope |
@@ -123,7 +182,8 @@ rejects it. Follow the same pattern for new validation rules.
   `#[allow(unsafe_code)]` there is a compile error; see
   the [architecture overview](docs/architecture/overview.md#boundaries-enforced-in-code).
 - **Keep crate boundaries.** Each crate's doc comment states what it owns;
-  keep code inside those boundaries.
+  keep code inside those boundaries. `kernels`, `mapfile` and `gguf` have their
+  own rules in an `AGENTS.md`.
 - **No model files in git.** `/models/` and `*.gguf` are gitignored.
 - **The code is the source of truth for docs.** When documentation and
   behaviour disagree, fix the documentation. Document only what is built;
@@ -150,6 +210,7 @@ labels:
 | `needs-info` | Waits for more information from the reporter. |
 | `priority: high`, `priority: medium`, `priority: low` | How soon to do it. |
 | `wontfix` | Will not be worked on. |
+| `bug`, `enhancement`, `documentation`, `security` | What kind of issue it is. |
 
 _As of 2026-12; source of truth: the repository's
 [label list](https://github.com/maltemindedal/scribe/labels). Milestones are

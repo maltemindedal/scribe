@@ -70,8 +70,24 @@ constrain:
 - **`unsafe` operations are explicit.** The workspace lint
   `unsafe_op_in_unsafe_fn = "deny"` requires an `unsafe` block around every
   unsafe operation, even inside an `unsafe fn`.
-- **`engine` has no HTTP and no JSON**, per its crate doc. `server` is
-  documented as the only crate allowed `serde_json`.
+- **Dependencies are listed.** `ALLOWED` in `lint_policy.rs` lists what each
+  crate may depend on, for each kind of table. `THIRD_PARTY` lists the crates.io
+  packages, each with what it brings in. The test checks the manifests, and also
+  the graph that Cargo resolves with all features for all platforms. So a
+  renamed, optional, target-specific, build or dev dependency needs an entry,
+  and so does a package that a new version of a listed one would bring in.
+- **Some boundaries do not depend on that list.** The same test
+  ([`graph.rs`](../../crates/xtask/tests/lint_policy/graph.rs)) follows the graph,
+  also through other crates, and fails when:
+  - `mapfile` reaches any workspace crate;
+  - `kernels` reaches `gguf` or `model`;
+  - `engine` reaches `server`, or a crates.io package other than `memmap2` and
+    `libc`. That excludes every HTTP and JSON package. It cannot see HTTP or JSON
+    code written in `engine` itself;
+  - a crate other than `server` has `serde_json` as a direct dependency;
+  - a crate other than `bench` and `xtask` ships one of those two. Tests may use
+    them. The one reviewed exception is `cli`, which takes the dump writer from
+    `bench`.
 
 ## The GGUF parser
 
@@ -167,6 +183,11 @@ to it. Sentences about crate dependencies
 match `Cargo.toml` and `Cargo.lock`, and counts of ignored tests match the
 `#[ignore` attributes. The rules and the owner table are in
 [`crates/xtask/src/docs.rs`](../../crates/xtask/src/docs.rs).
+
+[`requirements.toml`](../../crates/xtask/requirements.toml) links critical rules
+to their issue, their owner and two tests, which `cargo test --workspace` runs
+([how](../../CONTRIBUTING.md#crate-boundaries-and-critical-requirements)).
+Today it holds rules of the GGUF ranges and the block layouts.
 
 The forward pass is compared with committed llama.cpp results for a
 [generated model](../../tools/tiny-model/README.md) in the ordinary test run.
