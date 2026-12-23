@@ -9,9 +9,10 @@ The goal is to run Qwen3-0.6B Q8_0 on CPU (Apple silicon first, x86-64 too),
 check every layer against reference implementations, and serve an
 OpenAI-compatible API. Scribe is in early development. Today it has the Cargo
 workspace, CI, a GGUF parser that maps model files, align-1 block layouts, a
-scalar forward pass in `f32` and Q8_0 for Llama and Qwen3 checked against
-llama.cpp and Hugging Face, a byte-level BPE tokenizer that gives the ids of
-llama.cpp, and a token sampler that no command uses yet.
+forward pass in `f32` and Q8_0 for Llama and Qwen3, with NEON or AVX2 for the
+`f32` operations, checked against llama.cpp and Hugging Face, a byte-level BPE
+tokenizer that gives the ids of llama.cpp, and a token sampler that no command
+uses yet.
 The rest of the engine is on the
 [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 

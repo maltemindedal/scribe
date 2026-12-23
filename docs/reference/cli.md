@@ -189,8 +189,11 @@ last one. An interrupted run leaves no index, so `compare` cannot read half a du
 Three more files record the run, for [`accept`](../../tools/llama.cpp/README.md#accepting):
 `tokens.txt` with the ids, `BUILD_INFO` with the compiler, target, instruction
 set, threads, architecture, numerical mode and the SHA-256 of `<MODEL>`, and
-`SHA256SUMS` for all the other files. The mode is `scalar-q8_0` if the pass
-applies any Q8_0 matrix, and `scalar-f32` if not.
+`SHA256SUMS` for all the other files. The mode is the
+[kernels](../numerics.md#simd-kernels) of the run, `scalar`, `neon` or `avx2`,
+then `-q8_0` if the pass applies any Q8_0 matrix and `-f32` if not. An example is
+`neon-q8_0`, in which only the `f32` operations use NEON. Set
+[`SCRIBE_FORCE_SCALAR=1`](configuration.md#scribe_force_scalar) for a scalar dump.
 
 Before it reads the weights, it adds up the memory of the run
 ([parts](../architecture/overview.md#memory)) from the header, with the file and

@@ -9,8 +9,10 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# Adds `kernels::testing`: a `Block` whose id is not a ggml type id. `gguf`
-# forbids `unsafe`, so its tests cannot write that `unsafe impl` themselves.
+# Adds `kernels::testing`: a `Block` whose id is not a ggml type id, for the
+# tests of `gguf`, and a table of kernels that counts its calls, for the tests of
+# `model`. `gguf` forbids `unsafe`, so its tests cannot write that `unsafe impl`
+# themselves, and the fields of a table are private.
 # Enable it from `[dev-dependencies]` only.
 testing = []
 

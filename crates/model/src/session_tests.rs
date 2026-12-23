@@ -6,6 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use bench::compare::compare;
 use gguf::{GgmlType, Gguf};
+use kernels::Kernels;
 
 use crate::q8_0_tests::file as q8_0_file;
 use crate::qwen3_tests::tiny_qwen3::tiny_qwen3;
@@ -30,16 +31,31 @@ fn ids(n: usize) -> Vec<u32> {
     (0..n as u32).map(|i| (i * 37 + 11) % 100).collect()
 }
 
-/// `llama` and `qwen3`, each in `f32` and in Q8_0.
-fn models() -> [(&'static str, Model); 4] {
-    let load = |bytes: &[u8]| Model::load(bytes).unwrap();
+/// The kernels that every property here has to hold for, whatever the
+/// environment asks for. A CPU without SIMD kernels has the scalar ones twice,
+/// which fails in `kernels_tests`.
+fn tables() -> [&'static Kernels; 2] {
+    [Kernels::detected(), Kernels::scalar()]
+}
+
+/// `llama` and `qwen3`, each in `f32` and in Q8_0, with each of the tables.
+fn models() -> Vec<(String, Model)> {
     let (llama, qwen3) = (TinyModel::new(), tiny_qwen3());
-    [
-        ("llama f32", load(&llama.to_gguf())),
-        ("qwen3 f32", load(&qwen3.to_gguf())),
-        ("llama q8_0", load(&q8_0_file(&llama, |_| true))),
-        ("qwen3 q8_0", load(&q8_0_file(&qwen3, |_| true))),
-    ]
+    let files = [
+        ("llama f32", llama.to_gguf()),
+        ("qwen3 f32", qwen3.to_gguf()),
+        ("llama q8_0", q8_0_file(&llama, |_| true)),
+        ("qwen3 q8_0", q8_0_file(&qwen3, |_| true)),
+    ];
+    let mut models = Vec::new();
+    for kernels in tables() {
+        for (name, file) in &files {
+            let mut model = Model::load(file).unwrap();
+            model.set_kernels(kernels);
+            models.push((format!("{name}, {}", kernels.isa().name()), model));
+        }
+    }
+    models
 }
 
 fn session<'m>(model: &'m Model, n_batch: usize, logit_rows: usize) -> Session<'m> {
@@ -78,7 +94,7 @@ fn close(got: &[f32], want: &[f32], what: &str) {
 }
 
 /// A prompt of 17 and 64 steps of one token. The pass without a cache gives the
-/// same bits with the same kernels, in `f32` too. With its old softmax it is
+/// same bits with the same attention, in `f32` too. With its old softmax it is
 /// within the bound in `f32`.
 #[test]
 fn sixty_four_steps_equal_a_full_recompute() {
@@ -94,12 +110,12 @@ fn sixty_four_steps_equal_a_full_recompute() {
             assert_eq!(row.len(), N_VOCAB);
             got.extend(row);
         }
-        let same_kernels = recompute(&model, &ids, Attention::Online);
-        assert_eq!(bits(&got), bits(&same_kernels), "{name}");
+        let same = recompute(&model, &ids, Attention::Online);
+        assert_eq!(bits(&got), bits(&same), "{name}");
         let old = recompute(&model, &ids, Attention::Rows);
         println!("{name}: {:?} from the old softmax", compare(&old, &got));
         if !model.runs_q8_0() {
-            close(&got, &old, name);
+            close(&got, &old, &name);
         }
     }
 }
@@ -123,6 +139,7 @@ fn a_step_equals_the_recompute_of_its_prefix() {
 }
 
 /// The caller splits the tokens, or the session does because of its chunk size.
+/// The recompute is scalar, so the two tables also agree with each other.
 #[test]
 fn every_split_gives_the_same_bits() {
     let check = |name: &str, model: &Model| {
@@ -140,7 +157,7 @@ fn every_split_gives_the_same_bits() {
     };
     std::thread::scope(|scope| {
         for (name, model) in models() {
-            scope.spawn(move || check(name, &model));
+            scope.spawn(move || check(&name, &model));
         }
     });
 }
@@ -155,15 +172,19 @@ fn chunks_of_512_give_the_bits_of_one_chunk() {
         .find(|(k, _)| k.ends_with("context_length"));
     context.unwrap().1 = Meta::U32(600);
     let ids = ids(520);
-    let check = |file: &[u8]| {
-        let model = Model::load(file).unwrap();
+    let check = |file: &[u8], kernels: &'static Kernels| {
+        let mut model = Model::load(file).unwrap();
+        model.set_kernels(kernels);
         let whole = run(&mut session(&model, 520, 520), &[&ids]);
         let by_chunks = run(&mut session(&model, 512, 520), &[&ids]);
         assert!(by_chunks == whole);
     };
     std::thread::scope(|scope| {
-        scope.spawn(|| check(&tiny.to_gguf()));
-        scope.spawn(|| check(&q8_0_file(&tiny, |_| true)));
+        for kernels in tables() {
+            let (tiny, check) = (&tiny, &check);
+            scope.spawn(move || check(&tiny.to_gguf(), kernels));
+            scope.spawn(move || check(&q8_0_file(tiny, |_| true), kernels));
+        }
     });
 }
 

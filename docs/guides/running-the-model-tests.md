@@ -61,7 +61,8 @@ Today there are 18 such tests:
   token of every position against llama.cpp on the same file, the name and shape
   of all 479 tensors, and that an id outside the vocabulary is refused before
   anything is written. At position 9 llama.cpp's top two tokens are nearly tied,
-  and either passes. It needs about 1.3 GB of memory, and an optimised build,
+  and either passes. It runs the file with the scalar kernels and again with the
+  SIMD ones, and every tensor must have the same bytes. It needs about 1.3 GB of memory, and an optimised build,
   because a debug build takes minutes to hash the model.
 - `qwen3_agrees_with_transformers_at_every_layer` in the same file runs the F32
   file of Qwen3-0.6B at 1, 17, 128 and 1,000 positions and accepts the result
@@ -84,8 +85,8 @@ Today there are 18 such tests:
   the session can go on after a truncation.
 - `qwen3_has_the_same_bits_for_every_split` in the same file runs 520
   positions of Qwen3-0.6B, in Q8_0 and in F32, in one chunk, token by token, and
-  in chunks of 7, 64 and 512. Every logit has to have the same bits. It needs the
-  F32 file that `cargo xtask reference` writes, so CI skips it.
+  in chunks of 7, 64 and 512, with the SIMD kernels and with the scalar ones.
+  Every logit has to have the same bits. It needs the F32 file that `cargo xtask reference` writes, so CI skips it.
   [Section 4](#4-compare-the-ways-to-split-a-prompt) runs it.
 - `vocabularies_match_the_llama_cpp_goldens` in
   [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)
@@ -189,8 +190,9 @@ With both files of Qwen3-0.6B in `models/`:
 cargo test --release -p model --test real_models -- --ignored --nocapture qwen3
 ```
 
-It runs the five ways at the same time, on five threads that share the weights. It
-took 132 s and 4.9 GB on an arm64 Mac.
+It runs the five ways at the same time, on five threads that share the weights,
+first with the SIMD kernels and then with the scalar ones. It took 171 s and
+6.3 GB on an arm64 Mac.
 
 ## 5. Regenerate the header-card goldens
 

@@ -17,6 +17,7 @@ kernels = { version = "0.1.0", path = "../kernels" }
 
 [dev-dependencies]
 bench = { version = "0.1.0", path = "../bench" }
+kernels = { version = "0.1.0", path = "../kernels", features = ["testing"] }
 
 # Writes the generated test model. The tests include the same source.
 [[example]]

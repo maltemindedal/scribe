@@ -47,7 +47,7 @@ does all of this:
 
 ```sh
 for n in 1 17; do
-  cargo run -p cli -- dump-logits models/scribe-tiny-f32.gguf --ids "$(cat tools/tiny-model/reference/$n/tokens.txt)" --dump-dir /tmp/scribe-tiny/$n
+  SCRIBE_FORCE_SCALAR=1 cargo run -p cli -- dump-logits models/scribe-tiny-f32.gguf --ids "$(cat tools/tiny-model/reference/$n/tokens.txt)" --dump-dir /tmp/scribe-tiny/$n
 done
 cargo run -p bench --bin accept -- tiny-llama-f32 1 tools/tiny-model/reference /tmp/scribe-tiny
 ```

@@ -66,7 +66,7 @@ const ALLOWED: &[Allowed] = &[
     Allowed {
         krate: "model",
         normal: &["gguf", "kernels"],
-        dev: &["bench"],
+        dev: &["bench", "kernels/testing"],
         build: &[],
     },
     Allowed {
@@ -850,7 +850,7 @@ fn a_dependency_from_another_source_is_reported() {
 }
 
 #[test]
-fn the_testing_feature_is_reported_outside_the_dev_dependencies_of_gguf() {
+fn the_testing_feature_is_reported_outside_the_dev_dependencies_of_gguf_and_model() {
     let testing = "kernels = { path = \"../kernels\", features = [\"testing\"] }\n";
     let rule = "`kernels/testing` is not in `ALLOWED`";
     for table in ["[dependencies]", "[target.'cfg(unix)'.dependencies]"] {

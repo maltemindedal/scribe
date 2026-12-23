@@ -1,5 +1,6 @@
 //! Runs `scribe dump-logits` on the generated model and puts the result
-//! through the gate of the profile `tiny-llama-f32` version 1.
+//! through the gate of the profile `tiny-llama-f32` version 1, which is for the
+//! scalar kernels.
 
 #![allow(
     clippy::unwrap_used,
@@ -49,6 +50,11 @@ fn the_profile() -> Profile {
 
 impl Dumps {
     fn new(tag: &str, model: &TinyModel) -> Dumps {
+        Dumps::with_force_scalar("1", tag, model)
+    }
+
+    /// With this value of `SCRIBE_FORCE_SCALAR`.
+    fn with_force_scalar(value: &str, tag: &str, model: &TinyModel) -> Dumps {
         let name = format!("scribe-accept-{}-{tag}", std::process::id());
         let dir = std::env::temp_dir().join(name);
         fs::create_dir(&dir).unwrap();
@@ -58,6 +64,7 @@ impl Dumps {
             let n = case.positions.to_string();
             let ids = fs::read_to_string(reference().join(&n).join("tokens.txt")).unwrap();
             let out = Command::new(env!("CARGO_BIN_EXE_scribe"))
+                .env("SCRIBE_FORCE_SCALAR", value)
                 .arg("dump-logits")
                 .arg(&file)
                 .args(["--ids", &ids, "--dump-dir"])
@@ -97,6 +104,19 @@ fn a_model_with_other_weights_is_refused_before_scoring() {
     let refusal = Dumps::new("weights", &changed()).accept().unwrap_err();
     assert_eq!((refusal.case, refusal.side), (1, "test"));
     assert!(refusal.reason.starts_with("model_sha256 is `"), "{refusal}");
+}
+
+/// The numbers are the same, but the profile was not calibrated for them.
+#[test]
+fn a_dump_of_the_simd_kernels_is_refused() {
+    let dumps = Dumps::with_force_scalar("0", "simd", &TinyModel::new());
+    let refusal = dumps.accept().unwrap_err();
+    let isa = match std::env::consts::ARCH {
+        "aarch64" => "neon",
+        _ => "avx2",
+    };
+    let want = format!("case 1: test: mode is `{isa}-f32`, not `scalar-f32`");
+    assert_eq!(refusal.to_string(), want);
 }
 
 /// The same wrong results, passed off as those of the right file, so that only

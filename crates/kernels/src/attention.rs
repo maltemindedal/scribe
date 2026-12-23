@@ -1,7 +1,8 @@
 //! Attention over the keys and values of one KV head, without a buffer of
 //! scores. `docs/numerics.md` has the order of the operations.
 
-use crate::scalar::{dot, expf};
+use crate::Kernels;
+use crate::scalar::expf;
 
 /// The softmax of one query head over the positions seen so far.
 #[derive(Clone, Copy, Debug, Default)]
@@ -10,14 +11,6 @@ pub struct Running {
     max: f32,
     /// The sum of the weights.
     sum: f32,
-}
-
-/// `y += a * x`.
-pub fn axpy(a: f32, x: &[f32], y: &mut [f32]) {
-    assert_eq!(x.len(), y.len(), "axpy: lengths differ");
-    for (y, x) in y.iter_mut().zip(x) {
-        *y += a * x;
-    }
 }
 
 /// `y *= a`.
@@ -39,10 +32,14 @@ pub fn scale(a: f32, y: &mut [f32]) {
 /// scores is ever held, and the result does not depend on what follows the last
 /// position.
 ///
+/// The dot products and the sums are those of `kernels`, which has no effect on
+/// the bits.
+///
 /// The special cases are those of [`softmax`](crate::scalar::softmax): a score
 /// of `-inf` is masked, a head with no other score gives 0, and a score of NaN
 /// or `+inf` gives NaN.
 pub fn attend(
+    kernels: &Kernels,
     queries: &[f32],
     keys: &[f32],
     values: &[f32],
@@ -70,7 +67,7 @@ pub fn attend(
     for (key, value) in keys.chunks_exact(width).zip(values.chunks_exact(width)) {
         let heads = queries.chunks_exact(width).zip(out.chunks_exact_mut(width));
         for ((query, out), head) in heads.zip(running.iter_mut()) {
-            head.add(dot(query, key) * factor, value, out);
+            head.add(kernels, kernels.dot(query, key) * factor, value, out);
         }
     }
     for (out, head) in out.chunks_exact_mut(width).zip(running) {
@@ -84,7 +81,7 @@ pub fn attend(
 }
 
 impl Running {
-    fn add(&mut self, score: f32, value: &[f32], out: &mut [f32]) {
+    fn add(&mut self, kernels: &Kernels, score: f32, value: &[f32], out: &mut [f32]) {
         if score == f32::NEG_INFINITY {
             // `-inf - max` would be NaN while every score so far is masked.
             return;
@@ -99,7 +96,7 @@ impl Running {
         // 1 for a new maximum, and NaN when that is `+inf`.
         let weight = expf(score - self.max);
         self.sum += weight;
-        axpy(weight, value, out);
+        kernels.axpy(weight, value, out);
     }
 }
 
@@ -107,6 +104,26 @@ impl Running {
 mod tests {
     use super::*;
     use crate::scalar::softmax;
+
+    /// The kernel under test with both tables, which have to give the same bits.
+    #[track_caller]
+    fn attend(
+        queries: &[f32],
+        keys: &[f32],
+        values: &[f32],
+        factor: f32,
+        running: &mut [Running],
+        out: &mut [f32],
+    ) {
+        let (scalar, simd) = (Kernels::scalar(), Kernels::detected());
+        let (mut state, mut want) = (running.to_vec(), out.to_vec());
+        super::attend(scalar, queries, keys, values, factor, &mut state, &mut want);
+        super::attend(simd, queries, keys, values, factor, running, out);
+        for (got, want) in out.iter().zip(&want) {
+            let same = got.to_bits() == want.to_bits() || got.is_nan() && want.is_nan();
+            assert!(same, "{got:e}, scalar {want:e}");
+        }
+    }
 
     /// Deterministic values in about `[-2, 2]`, others for each seed.
     fn values(n: usize, seed: u32) -> Vec<f32> {
@@ -249,12 +266,10 @@ mod tests {
     }
 
     #[test]
-    fn axpy_and_scale_touch_every_element() {
+    fn scale_touches_every_element() {
         for n in [0, 1, 7, 33] {
-            let x = values(n, 1);
             let mut y = values(n, 2);
-            let want: Vec<f32> = y.iter().zip(&x).map(|(y, x)| (y + 0.5 * x) * 3.0).collect();
-            axpy(0.5, &x, &mut y);
+            let want: Vec<f32> = y.iter().map(|y| y * 3.0).collect();
             scale(3.0, &mut y);
             assert_eq!(y, want);
         }
@@ -291,6 +306,5 @@ mod tests {
         rejects("attend: output", || run(4, 4, 4, 2, 3));
         rejects("attend: value", || run(4, 4, 2, 2, 4));
         rejects("attend: the keys", || run(4, 5, 5, 2, 4));
-        rejects("axpy: lengths", || axpy(1.0, &[0.0; 2], &mut [0.0; 3]));
     }
 }

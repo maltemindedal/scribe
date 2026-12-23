@@ -20,7 +20,7 @@ Preconditions:
 - `verify.sh doctor` passes. Run `cargo fetch --locked` once before offline `all`. Expect only the server skip in `all`.
 
 - **Build.** Run `verify.sh build`. The output shows `[build] exit=0`.
-- **Test.** Run `verify.sh test`. The output shows `PASS all <N> test result lines are ok` and a count such as `N passed, 18 ignored`.
+- **Test.** Run `verify.sh test`. The output shows `PASS all <N> test result lines are ok` and a count such as `N passed, 18 ignored`. A line `kernels: neon` or `kernels: avx2` names the SIMD kernels that were compared with the scalar ones. An x86-64 CPU without AVX2, FMA and F16C fails here.
 - **Before a PR.** Run `verify.sh pr` with the four CI models in `models/` or an absolute `SCRIBE_MODELS` directory. Missing models fail after the lightweight checks. Run `verify.sh models` to fetch them, or use the shared cache described in `MODELS.md`. The PR mode always selects `ci`.
 - **Proof.** Check `fmt.exit`, `clippy.exit`, `test.summary`, `models-warm.stdout`, and the [model test evidence](model-test.md). A successful run ends with `RESULT: PASS (pr)`.
 

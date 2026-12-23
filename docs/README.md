@@ -1,8 +1,8 @@
 # Scribe documentation
 
-Scribe is in early development: the workspace, CI, the GGUF parser, `scribe info`, an
-scalar forward pass in `f32` and Q8_0 for Llama and Qwen3, a byte-level BPE tokenizer
-and a token sampler (not used by any command yet) exist,
+Scribe is in early development: the workspace, CI, the GGUF parser, `scribe info`, a
+forward pass in `f32` and Q8_0 for Llama and Qwen3, with NEON or AVX2 for the `f32`
+operations, a byte-level BPE tokenizer and a token sampler (not used by any command yet) exist,
 and the rest is planned on the [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 These docs cover what is built, and decisions that are marked as not built.
 
@@ -30,7 +30,7 @@ These docs cover what is built, and decisions that are marked as not built.
 | [Configuration](reference/configuration.md) | Environment variables, the pinned toolchain and workspace settings. | Contributors |
 | [GGUF parser](reference/gguf-parser.md) | The `gguf` crate's API, validation rules and error kinds. | Contributors and library users |
 | [Tokenizer](tokenizer.md) | How a vocabulary is loaded, how text becomes ids and ids become bytes, where that differs from llama.cpp, the texts and token ids that the tokenizer has to match, how to regenerate them, and why Scribe follows llama.cpp and not Hugging Face. | Contributors |
-| [Numerics](numerics.md) | The precision of each scalar operation, the accuracy of `expf`, and what the operations and the 16-bit float conversions do with infinity and NaN. Also the rules for Q8_0 products. | Contributors |
+| [Numerics](numerics.md) | The precision of each operation, the SIMD kernels and how they are picked, the accuracy of `expf`, and what the operations and the 16-bit float conversions do with infinity and NaN. Also the rules for Q8_0 products. | Contributors |
 
 ## Explanation
 
