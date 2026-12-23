@@ -2,7 +2,10 @@
 
 The `gguf` crate parses a GGUF header from a byte slice and, through
 [`GgufFile`](#opening-a-file), from a file that it reads into memory or maps.
-Tensor views borrow those bytes. No view copies or dequantises them. Source: [`crates/gguf/src/`](../../crates/gguf/src/). Block
+[`GgufHeader`](#inspecting-a-header) reads only the header of a file. All of
+them use one parser, with the same [rules](#validation-rules) and
+[limits](#limits).
+Tensor views borrow the bytes that were parsed. No view copies or dequantises them. Source: [`crates/gguf/src/`](../../crates/gguf/src/). Block
 layouts live in [`kernels`](../../crates/kernels/src/block.rs).
 
 For the API with full signatures, run `cargo doc -p gguf --open`.
@@ -25,7 +28,8 @@ println!("{} Q8_0 blocks", q.len());
 
 `Gguf::parse` remains the entry point for a buffer the caller already holds.
 `Gguf<'a>` borrows from that buffer. Keys, string values, and arrays are
-views, not copies.
+views, not copies. It keeps the buffer, so its tensor methods cannot be given
+the bytes of another file.
 
 ## Opening a file
 
@@ -54,9 +58,14 @@ than six times the largest GGUF file in
 limit that is below the free memory:
 
 ```rust
-let options = LoadOptions { max_file_len: 16 << 30 };
+let options = LoadOptions {
+    max_file_len: 16 << 30,
+    ..LoadOptions::default()
+};
 let file = GgufFile::open_with(path, options)?;
 ```
+
+`LoadOptions` and `MapOptions` also have the [limits](#limits) of the header.
 
 Both ways parse the header once and keep a table of each tensor's name, ggml
 type, and byte range. Later tensor lookups use that table. Both reject the file
@@ -66,12 +75,12 @@ type, in tensor order, once each. `Gguf::parse` does not apply that check.
 | Method | Returns |
 |---|---|
 | `open(path)` | `Result<GgufFile>` in owned memory. Same as `open_with` with `LoadOptions::default`. |
-| `open_with(path, LoadOptions)` | `Result<GgufFile>` in owned memory, with the caller's `max_file_len`. |
+| `open_with(path, LoadOptions)` | `Result<GgufFile>` in owned memory, with the caller's `max_file_len` and `limits`. |
 | `map(path)` | `Result<GgufFile>`, mapped with `PROT_READ` and `MAP_PRIVATE`. Same as `map_with` with `MapOptions::default`. |
-| `map_with(path, MapOptions)` | `Result<GgufFile>`, mapped. `MapOptions.populate` requests `MAP_POPULATE` and prefaults the whole file. Which targets honour it is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). |
+| `map_with(path, MapOptions)` | `Result<GgufFile>`, mapped. `MapOptions.populate` requests `MAP_POPULATE` and prefaults the whole file, and `MapOptions.limits` bounds the header. Which targets honour it is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). |
 | `storage()` | `Storage::Owned` or `Storage::Mapped`. |
 | `bytes()` | `&[u8]` of the whole file. `Gguf::parse` of this slice borrows the `GgufFile`. |
-| `parsed()` | `Result<Gguf>` borrowing the `GgufFile`. Walks the header on every call. Tensor methods do not call it. |
+| `parsed()` | `Result<Gguf>` borrowing the `GgufFile`, with the limits it was opened with. Walks the header on every call. Tensor methods do not call it. |
 | `tensor_bytes(name)` | `Result<&[u8]>`. The slice is that tensor, from the table built at opening, and it points into `bytes()`. |
 | `tensor_blocks::<B>(name)` | `Result<&[B]>` when the tensor's ggml type id is `B::ID`. |
 | `output_weight()` | `Result<&[u8]>`. Bytes of `output.weight`, or of `token_embd.weight` when `output.weight` is absent. Same address as that tensor. |
@@ -94,21 +103,32 @@ not populate.
 
 `GgufHeader` is for looking at a file, not for loading it. It accepts every
 known tensor type, so it can describe a file that `GgufFile::open` rejects.
-It has no access to the file's bytes or to tensor data. `scribe info` uses it.
-It reads only the header, so it has no length limit and takes no memory for the
-weights.
+It has no access to tensor data. `scribe info` and `gguf-card` use it.
 
 | Method | Returns |
 |---|---|
-| `GgufHeader::open(path)` | `Result<GgufHeader>`. Maps the file without prefaulting it, under the [file contract](#file-contract). It does not check the contents. |
-| `parsed()` | `Result<Gguf>` borrowing the mapping. Checks the whole header, and that the tensor data lies inside the file, on every call. |
+| `GgufHeader::open(path)` | `Result<GgufHeader>`. Reads and checks the header of a regular file, with the default limits. |
+| `GgufHeader::open_with(path, Limits)` | The same with the caller's [limits](#limits). |
+| `GgufHeader::from_reader(reader, file_len, Limits)` | The same from any `Read` at the start of a file. `file_len` is the length of the whole file. |
+| `parsed()` | `Result<Gguf>` borrowing the `GgufHeader`. It does not check the header again. |
+
+It reads the header into memory that it owns, through one open handle, and
+checks the tensor offsets against the length of the whole file. So a file that
+was cut in the tensor data is an error, though that data is not read. From a
+valid file it reads up to the end of the tensor-info table and not a byte
+further. An invalid header can make it read up to 64 KiB more than it needed.
+The length of the file does not matter. A later change to the file has no
+effect.
+
+In the `Gguf` it returns, `tensors()` has every name, shape, type and offset,
+but `tensor_bytes`, `tensor_blocks` and `output_weight` return `HeaderOnly`.
 
 ### File contract
 
-This contract is for the mapping: `GgufFile::map`, `GgufFile::map_with` and
-`GgufHeader::open`. It does not apply to `GgufFile::open`. These are safe
-functions with a contract the compiler cannot check. Nothing may truncate or
-write the file for the life of the `GgufFile` or `GgufHeader`.
+This contract is for the mapping: `GgufFile::map` and `GgufFile::map_with`. It
+does not apply to `GgufFile::open` or to `GgufHeader`, which read. These are
+safe functions with a contract the compiler cannot check. Nothing may truncate
+or write the file for the life of the `GgufFile`.
 The result of truncation depends on the platform. `SIGBUS` on a later access,
 which kills the process, is one possible result, so do not rely on a crash to
 reveal a truncated file. A write, from this process or another, is undefined
@@ -132,6 +152,85 @@ Every other known ggml type parses, and `GgufFile` rejects the file. That
 includes `q8_1`, the `iq` types, `tq1_0`, `tq2_0`, `mxfp4`, `nvfp4`, `q1_0`,
 and `q2_0`.
 
+A type that loads does not have to run. `model` runs matrices of `f32`, `f16`,
+`bf16` and `q8_0`, and refuses a file with any other. The `kernel` column of
+[`scribe info`](cli.md#info) says so for each type.
+
+## Limits
+
+`Limits` bounds what the header of one file may cost. The limits do not make a
+file invalid. Going over one is `LimitExceeded`, whose message names the field,
+its offset and the limit to raise:
+
+```text
+header.kv_count needs 4097, over the limit max_kvs = 4096, at byte 16
+```
+
+To raise one, pass it to `Gguf::parse_with`, `GgufHeader::open_with`, or the
+options of `GgufFile`:
+
+```rust
+let limits = Limits { max_kvs: 10_000, ..Limits::default() };
+let header = GgufHeader::open_with(path, limits)?;
+```
+
+| Field | Bounds | Default | Largest in the pinned files |
+|---|---|---|---|
+| `max_header_len` | Bytes from the start of the file to the tensor data. Also the bytes of a witness. | 64 MiB | 5,951,136 (Qwen3-0.6B Q8_0) |
+| `max_kvs` | Metadata pairs | 4,096 | 37 |
+| `max_tensors` | Tensors | 65,536 | 310 |
+| `max_string_len` | Bytes of one key, name or string, also inside an array | 48 MiB | 4,100 |
+| `max_decoded_len` | Memory for the decoded pairs and tensors, counted as 256 bytes per pair and 576 per tensor | 64 MiB | 185,728 |
+| `max_work` | Steps of the parser: one per pair, per tensor and per string in an array | 2,097,152 | 303,661 |
+| `max_card_len` | Bytes of a rendered [header card](#header-card) | 8 MiB | 54,730 |
+| `max_quoted_len` | Bytes of a key or name that an error quotes. A longer one is cut and ends in `...`. | 256 | No error |
+
+The last column is over the five GGUF files in
+[`models.toml`](../../crates/xtask/models.toml), as of 2026-12. The default of
+`max_decoded_len` is above what the default counts can reach, so it matters
+only to a caller who raises those or lowers it. The default of `max_string_len`
+is this high because the key `tokenizer.huggingface.json` holds a whole
+tokenizer file.
+
+`LoadOptions::max_file_len` is separate and comes first, because only an owned
+load takes memory for a whole file. A mapping or a `GgufHeader` takes a file of
+any length.
+
+Every count is checked against its limits before an item is read or memory is
+reserved for it. A count or length that the file is too short for is reported as
+that, whatever the limits are. If the allocator refuses memory for a collection
+or for the header, the error is `OutOfMemory`. Rust can still end the process
+when a small allocation fails, such as the text of an error.
+
+They bound what `gguf` does. `scribe info` prints whole strings, so its output
+is bounded only through `max_header_len`: a control character of one byte takes
+six in the output, which is in memory until it is printed.
+
+What the limits mean for two costs of a hostile file:
+
+- **Looking up tensors by name.** `Gguf::tensor` and `Gguf::get` use an index,
+  so looking up every tensor takes time in proportion to their number, which
+  `max_tensors` bounds.
+- **A vocabulary of empty strings.** An empty string takes 8 bytes in the file
+  and more in a loaded [tokenizer](../tokenizer.md#loading-a-vocabulary), whose
+  memory is not counted here. `max_work` bounds the number of tokens. A file of
+  17 MB with as many as the default allows took about 400 MB to load.
+
+### Changing a caller
+
+The `Gguf` that a caller parsed now has the bytes, and reading a header can fail
+in more ways:
+
+| Before | Now |
+|---|---|
+| `gguf.tensor_bytes(data, name)`, `gguf.tensor_blocks::<B>(data, name)`, `gguf.output_weight(data)` | The same without `data`. They return views of the slice given to `parse`. |
+| `LoadOptions { max_file_len }`, `MapOptions { populate }` | Add `..LoadOptions::default()` or `..MapOptions::default()`. |
+| `GgufHeader::open` maps, and `parsed` reports an invalid header | `open` reads and reports it. |
+| `gguf-card dump` and `header` read a pipe | They take only a regular file. |
+| `card::to_json(&gguf)` returns a `String` | It returns `Result<String>`, for `max_card_len`. |
+| `card::WitnessError` is a struct | It is an enum: `Invalid` for the format, `Limit` for a limit. |
+| `ErrorKind::TensorNameTooLong { name }` | It also has `len`, because `name` can be cut. |
+
 ## Types
 
 ### `Gguf<'a>`
@@ -139,6 +238,7 @@ and `q2_0`.
 | Method | Returns |
 |---|---|
 | `Gguf::parse(data: &[u8])` | `Result<Gguf>`. Parses and validates the whole header and checks every tensor's data lies inside `data`. |
+| `Gguf::parse_with(data, Limits)` | The same with the caller's [limits](#limits). |
 | `version()` | GGUF version, `2` or `3`. |
 | `get(key)` | `Option<Value>` for a metadata key. |
 | `kvs()` | All metadata pairs, in file order. |
@@ -146,10 +246,13 @@ and `q2_0`.
 | `tensor(name)` | `Option<&TensorInfo>` by name. |
 | `alignment()` | Tensor-data alignment: `general.alignment`, or 32 when absent. |
 | `tensor_data_offset()` | Absolute byte offset where the tensor data blob starts. |
-| `tensor_bytes(data, name)` | `Result<&[u8]>` for that tensor inside `data`. `data` is the slice passed to `parse`. |
-| `tensor_blocks::<B>(data, name)` | `Result<&[B]>` when the tensor's ggml type id is `B::ID`. |
-| `output_weight(data)` | `Result<&[u8]>`. `output.weight`, or `token_embd.weight` when `output.weight` is absent. |
+| `tensor_bytes(name)` | `Result<&[u8]>` for that tensor, inside the slice passed to `parse`. |
+| `tensor_blocks::<B>(name)` | `Result<&[B]>` when the tensor's ggml type id is `B::ID`. |
+| `output_weight()` | `Result<&[u8]>`. `output.weight`, or `token_embd.weight` when `output.weight` is absent. |
 | `unsupported_types()` | Tensor types Scribe cannot load, once each, in tensor order. |
+
+The three methods that return tensor data fail with `HeaderOnly` when the
+`Gguf` is from a [`GgufHeader`](#inspecting-a-header).
 
 The crate also exports `DEFAULT_ALIGNMENT` (`32`) and `ALIGNMENT_KEY`
 (`"general.alignment"`).
@@ -225,16 +328,20 @@ id and size against this table.
 
 ## Header card
 
-`gguf::card::to_json(&model)` returns pretty JSON for a parsed header.
+`gguf::card::to_json(&model)` returns pretty JSON for a parsed header, or
+`LimitExceeded` with the field `card` when that is longer than `max_card_len`.
 `gguf::card::json_from_witness(bytes)` reads an `SWR1` witness and returns
-that same JSON, or `card::WitnessError`. The error's `Display` text starts
-with `invalid witness:`. Both functions call one writer. This is not
-`scribe info`. The `scribe` binary does not print a card.
+that same JSON, or `card::WitnessError`. The `Display` text of a malformed
+witness starts with `invalid witness:`. A witness has the [limits](#limits) of a
+header, and going over one is `WitnessError::Limit`. Its field starts with
+`witness`, or is `card` for a card that is too long. `json_from_witness_with` takes other limits. Both functions call one
+writer. This is not `scribe info`. The `scribe` binary does not print a card.
 
 `gguf-card`, a binary in this crate, is the development tool. `dump <file>`
-reads the file and prints `to_json`. `accept` reads a witness on stdin and
+reads the header and prints `to_json`. `accept` reads a witness on stdin and
 prints `json_from_witness`. `header <file>` writes the bytes before the
-tensor blob. `tools/gguf_dump.py` builds the witness with the `gguf` Python
+tensor blob. `dump` and `header` take only a regular file. All three use the
+default limits. `tools/gguf_dump.py` builds the witness with the `gguf` Python
 package at version 0.19.0 and pipes it to `gguf-card accept`.
 
 The JSON is two-space indented, with one space after `:`, one field per
@@ -319,8 +426,10 @@ Two rules are less strict than in b11576:
 `Gguf::parse` returns `gguf::Error`, which carries the byte `offset` where the
 problem was found and an `ErrorKind`. Its `Display` output starts with
 `invalid GGUF at byte <offset>:`. `GgufFile` and `GgufHeader` return the same
-type. The kinds from `Io` to `NotMapped` in the table are about the file and
-not its contents, so they have no such prefix, and their `offset` is 0.
+type. The kinds from `LimitExceeded` to `NotMapped` in the table do not say that
+the contents are invalid, so they have no such prefix. The `offset` of those
+from `HeaderOnly` on is 0. A key or name in an error is cut at
+[`max_quoted_len`](#limits).
 `ErrorKind` is `#[non_exhaustive]`.
 
 | `ErrorKind` | Raised when |
@@ -336,7 +445,7 @@ not its contents, so they have no such prefix, and their `offset` is 0.
 | `EmptyKey`, `DuplicateKey` | A metadata key is empty or repeated. |
 | `InvalidValueType`, `NestedArray`, `InvalidBool` | A metadata value is malformed. |
 | `AlignmentWrongType`, `BadAlignment` | `general.alignment` is not a `u32` power of two. |
-| `TensorNameTooLong`, `DuplicateTensorName` | A tensor name is too long or repeated. |
+| `TensorNameTooLong { name, len }`, `DuplicateTensorName` | A tensor name is too long or repeated. |
 | `TooManyDims`, `DimOutOfRange`, `ShapeOverflow` | A tensor shape is invalid. |
 | `UnknownGgmlType` | A tensor type id is not in the table. |
 | `RowNotBlockAligned` | `dims()[0]` is not a whole number of blocks. |
@@ -346,11 +455,14 @@ not its contents, so they have no such prefix, and their `offset` is 0.
 | `TensorTypeMismatch` | `tensor_blocks` was asked for a different ggml type than the tensor's. `offset` is 0. |
 | `BlockLength` | The tensor's byte length is not a multiple of the block size. `offset` is 0. |
 | `UnsupportedTensorTypes` | Opening a `GgufFile` found one or more tensor types Scribe cannot load. The list is complete. `offset` is 0. |
+| `LimitExceeded { field, limit, needed, max }` | Reading `field` would go over a [limit](#limits). `offset` is where the field, or its count or length, is. It is 0 for a card. |
+| `OutOfMemory { field }` | The allocator refused the memory for `field`. |
+| `HeaderOnly { name }` | Tensor data was asked of a `Gguf` from a `GgufHeader`. |
 | `Io` | Opening, reading, mapping, advising, or locking the file failed. The message names the operation and includes the OS error. |
 | `FileTooLarge { len, limit }` | The file is over the limit of an owned load. Nothing was allocated or read. |
 | `AllocationRefused { len }` | The allocator refused the memory for an owned load. |
-| `ShortRead { expected, read }` | The file ended early during an owned load. |
-| `FileSizeChanged { before, after }` | The length of the file changed during an owned load. |
+| `ShortRead { expected, read }` | The file ended early during an owned load or while a header was read. |
+| `FileSizeChanged { before, after }` | The length of the file changed during an owned load or while a header was read. |
 | `NotMapped { operation }` | Advice or `lock` was called on owned memory. |
 | `UnknownBlockId` | `Block::ID` is not a ggml type id. `offset` is 0. |
 

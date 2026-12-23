@@ -29,7 +29,9 @@ Today there are 14 such tests:
 - `card_matches_committed_goldens` in
   [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs)
   compares `card::to_json` with the four files in
-  `crates/gguf/tests/golden/`.
+  `crates/gguf/tests/golden/`. It parses each model from a slice, in owned
+  memory, mapped, and with `GgufHeader`, which must stop at the end of the
+  tensor infos.
 - `seeded_header_mutations_do_not_panic` in the same file copies each CI
   model's header and runs 3000 seeded mutations. About half of the flipped
   bytes land in the tensor-info span, from the first tensor info through
@@ -213,7 +215,9 @@ ASAN_OPTIONS=quarantine_size_mb=64 cargo +nightly fuzz run parse -- -rss_limit_m
 ```
 
 After a successful parse, the target reads every metadata value and array
-element, looks up every tensor's bytes and renders the header card. A header on
+element, looks up every tensor's bytes and renders the header card. It also
+reads every input with `GgufHeader`, which must give the same error, or the same
+tensors and card. A header on
 its own fails to parse, because its tensor data is missing, so the two committed
 synthetic files are what reaches that part.
 

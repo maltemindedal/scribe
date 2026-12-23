@@ -1,16 +1,25 @@
-//! Parses the input. If that succeeds, reads each metadata value and array
-//! element, looks up each tensor's bytes and renders the header card.
+//! Parses the input as a slice and through a reader, which must agree. If that
+//! succeeds, reads each metadata value and array element, looks up each
+//! tensor's bytes and renders the header card.
 #![no_main]
 
 use std::hint::black_box;
 
-use gguf::{Array, Gguf, Value, card};
+use gguf::{Array, Gguf, GgufHeader, Limits, Value, card};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let Ok(model) = Gguf::parse(data) else {
-        return;
+    let slice = Gguf::parse(data);
+    let header = GgufHeader::from_reader(data, data.len() as u64, Limits::default());
+    let (model, header) = match (slice, header) {
+        (Ok(model), Ok(header)) => (model, header),
+        (slice, header) => {
+            assert_eq!(slice.err(), header.err());
+            return;
+        }
     };
+    let header = header.parsed().expect("the header was checked");
+    assert_eq!(header.tensors(), model.tensors());
     for (_, value) in model.kvs() {
         black_box((
             value.as_str(),
@@ -22,17 +31,15 @@ fuzz_target!(|data: &[u8]| {
             read_array(array);
         }
     }
-    // Each lookup searches by name, so this is quadratic. The weekly job's
-    // inputs of up to 4 KiB hold too few tensors for that to matter.
     for tensor in model.tensors() {
         let bytes = model
-            .tensor_bytes(data, tensor.name)
+            .tensor_bytes(tensor.name)
             .expect("parse checked that the data is in bounds");
         let ty = tensor.ggml_type;
         let size = tensor.n_elements() / ty.block_size() * ty.type_size();
         assert_eq!(bytes.len() as u64, size);
     }
-    black_box(card::to_json(&model));
+    assert_eq!(card::to_json(&header), card::to_json(&model));
 });
 
 /// Tries every typed accessor. Only the one for the element type may answer,

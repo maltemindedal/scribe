@@ -40,9 +40,9 @@ scribe info [--json] <FILE>
 ```
 
 Prints the metadata, the tensor table and a summary per tensor type of a GGUF
-file. It maps the file and reads only the header, so the size of the weights
-does not matter. While it runs, the
-[file contract](gguf-parser.md#file-contract) of the mapping applies.
+file. It reads only the header, so the size of the weights does not matter. The
+default [limits](gguf-parser.md#limits) of the parser apply, and no option
+raises them.
 
 `--json` may come before or after the file. Any other option, a second file
 and a missing file argument are errors. A path does not have to be UTF-8.
@@ -135,8 +135,10 @@ prints, which has its own format.
 ### Exit codes
 
 On success the command exits 0. Errors go to stderr as `error: <message>` with
-exit code 1: bad arguments, a file that cannot be opened, a file that is not
-[valid GGUF](gguf-parser.md#validation-rules), and output that cannot be
+exit code 1: bad arguments, a file that cannot be opened, a pipe or a device (a
+named pipe is opened first, which waits for a writer), a file that is not
+[valid GGUF](gguf-parser.md#validation-rules), one whose header is over a
+[limit](gguf-parser.md#limits), and output that cannot be
 written. The file is checked before anything is printed. When the reader of a
 pipe stops early, as in `scribe info model.gguf | head`, the command stops
 without a message and exits 0.
@@ -200,6 +202,8 @@ ids are checked before anything is written. The command rejects:
 - a file over the [default limit](gguf-parser.md#opening-a-file) of 4 GiB,
   which no option raises, one that changes length while it is read, and a pipe
   or a device;
+- a header over one of the default [limits](gguf-parser.md#limits), which no
+  option raises either;
 - a file that is not valid GGUF, or another architecture, such as `qwen2`;
 - a missing or out-of-range metadata value, any key under the architecture's
   prefix that it does not read, such as `llama.rope.scaling.type`, and any `prism.hadamard.*` or

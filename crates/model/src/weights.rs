@@ -82,7 +82,7 @@ impl Model {
                 .ok_or_else(|| Error::MissingTensor(name.to_owned()))?;
             // The file has these bytes, and a type above has at most 32 values
             // in 34 bytes, so the file bounds the allocation.
-            let bytes = gguf.tensor_bytes(data, name)?;
+            let bytes = gguf.tensor_bytes(name)?;
             let blocks = bytes.len() / info.ggml_type.type_size() as usize;
             let mut values = zeros(blocks * info.ggml_type.block_size() as usize);
             dequantize_row(info.ggml_type.id(), bytes, &mut values).map_err(|error| {

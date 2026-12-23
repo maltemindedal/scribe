@@ -5,12 +5,17 @@
     reason = "test code: a failed unwrap is the test failing"
 )]
 
-use std::io::Write;
+use std::fs::File;
+use std::io::{Seek, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
+#[allow(dead_code, reason = "this test needs only part of the module")]
+mod builder;
+
+use builder::Builder;
 use gguf::card::{json_from_witness, to_json};
-use gguf::{Gguf, GgufFile};
+use gguf::{Gguf, GgufFile, GgufHeader, Limits};
 
 const CI_GGUF: &[&str] = &[
     "stories260K.gguf",
@@ -93,13 +98,99 @@ fn synthetic_gguf_matches_card_literal() {
     let bytes = synthetic_gguf();
     let model = Gguf::parse(&bytes).unwrap();
     assert_eq!(model.tensor_data_offset(), 256);
-    assert_eq!(to_json(&model), CARD);
+    assert_eq!(to_json(&model).unwrap(), CARD);
 }
 
 #[test]
 fn committed_fuzz_seed_is_the_synthetic_file() {
     let seed = include_bytes!("../../../fuzz/corpus/parse/minimal");
     assert_eq!(seed, synthetic_gguf().as_slice());
+}
+
+/// Every value type, and an array of every element type.
+#[test]
+fn committed_types_seed_is_the_builders_file() {
+    let mut b = Builder::valid();
+    for (id, width) in [
+        (0u32, 1),
+        (1, 1),
+        (2, 2),
+        (3, 2),
+        (4, 4),
+        (6, 4),
+        (7, 1),
+        (10, 8),
+        (11, 8),
+        (12, 8),
+    ] {
+        let data: Vec<u8> = (0..2 * width).map(|i| u8::from(i % 8 == 0)).collect();
+        let value = builder::array(id, 2, &data);
+        b.kvs.push(builder::kv(&format!("a{id}"), 9, &value));
+    }
+    let seed = include_bytes!("../../../fuzz/corpus/parse/types");
+    assert_eq!(seed, b.build().as_slice());
+}
+
+#[test]
+fn gguf_card_cli_has_limits() {
+    let mut b = Builder::new();
+    let mut witness = b"SWR1".to_vec();
+    for n in [3, 32, 0, 4097] {
+        push_u64(&mut witness, n);
+    }
+    for i in 0..4097 {
+        b.kvs.push(builder::kv(&format!("k{i}"), 0, &[1]));
+        witness_meta(&mut witness, &format!("k{i}"), 0, &[1]);
+    }
+    push_u64(&mut witness, 0);
+    let path = std::env::temp_dir().join(format!("scribe-card-limits-{}", std::process::id()));
+    let run = |command: &str, input: &[u8]| {
+        std::fs::write(&path, input).unwrap();
+        let mut card = Command::new(env!("CARGO_BIN_EXE_gguf-card"));
+        card.arg(command);
+        match command {
+            "accept" => card.stdin(File::open(&path).unwrap()),
+            _ => card.arg(&path),
+        };
+        let output = card.output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{command}");
+        assert!(output.stdout.is_empty(), "{command}");
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let pairs = "needs 4097, over the limit max_kvs = 4096, at byte";
+    let file = b.build();
+    for command in ["dump", "header"] {
+        let want = format!("error: header.kv_count {pairs} 16\n");
+        assert_eq!(run(command, &file), want);
+    }
+    let want = format!("error: witness.kv_count {pairs} 28\n");
+    assert_eq!(run("accept", &witness), want);
+    let max = Limits::default().max_header_len;
+    // `accept` stops reading there, so it does not see the second byte.
+    witness.resize(max as usize + 2, 0);
+    let want = format!(
+        "error: witness needs {}, over the limit max_header_len = {max}, at byte 0\n",
+        max + 1
+    );
+    assert_eq!(run("accept", &witness), want);
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// The length of anything else says nothing about its contents.
+#[test]
+fn gguf_card_cli_reads_only_regular_files() {
+    for command in ["dump", "header"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_gguf-card"))
+            .args([command, "/dev/null"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{command}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            "error: opening /dev/null: not a regular file\n",
+            "{command}"
+        );
+    }
 }
 
 #[test]
@@ -194,9 +285,32 @@ fn card_matches_committed_goldens() {
         let path = model_path(file);
         let opened =
             GgufFile::open(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-        let model =
+        let slice =
             Gguf::parse(opened.bytes()).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-        assert_eq!(to_json(&model), golden, "{file}");
+        assert_eq!(to_json(&slice).unwrap(), golden, "{file}");
+        assert_eq!(
+            to_json(&opened.parsed().unwrap()).unwrap(),
+            golden,
+            "{file}"
+        );
+        let mapped = GgufFile::map(&path).unwrap();
+        assert_eq!(
+            to_json(&mapped.parsed().unwrap()).unwrap(),
+            golden,
+            "{file}"
+        );
+
+        let mut reader = File::open(&path).unwrap();
+        let len = reader.metadata().unwrap().len();
+        let header = GgufHeader::from_reader(&reader, len, Limits::default()).unwrap();
+        let header = header.parsed().unwrap();
+        assert_eq!(to_json(&header).unwrap(), golden, "{file}");
+        // The handle stands where the reading stopped: before the weights, and
+        // before the padding in front of them.
+        let read = reader.stream_position().unwrap();
+        let data = header.tensor_data_offset();
+        assert_eq!(read.next_multiple_of(header.alignment().into()), data);
+        println!("inspection {file}: read={read} data_offset={data} file={len}");
     }
 }
 
