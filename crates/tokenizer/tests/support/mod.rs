@@ -1,5 +1,6 @@
 //! Writes small GGUF headers, so a test can load a vocabulary that differs
-//! from a valid one in one place. Also reads the strings of the golden files.
+//! from a valid one in one place. Also reads the strings of the golden files,
+//! and draws random texts. The tests of `cli` use this file too.
 
 #![allow(dead_code, reason = "each test file uses a part of this module")]
 #![allow(
@@ -16,6 +17,7 @@ pub const UNKNOWN: i32 = 2;
 pub const CONTROL: i32 = 3;
 pub const USER_DEFINED: i32 = 4;
 pub const UNUSED: i32 = 5;
+pub const BYTE: i32 = 6;
 
 #[derive(Clone)]
 pub enum Meta {
@@ -49,6 +51,26 @@ impl Header {
             .set("tokens", texts(&names))
             .set("token_type", Meta::I32s(types))
             .set("merges", texts(&[]))
+    }
+
+    /// A vocabulary with a token for each byte, whose id is the byte, then the
+    /// results of `merges` in their order, then `more`. A merge is two texts in
+    /// the byte alphabet with a space between them.
+    pub fn bytes(pre: &str, merges: &[&str], more: &[(&str, i32)]) -> Self {
+        let mut tokens: Vec<(String, i32)> = byte_alphabet()
+            .iter()
+            .map(|c| (c.to_string(), NORMAL))
+            .collect();
+        for merge in merges {
+            let (left, right) = merge.split_once(' ').expect("a merge has a space");
+            let joined = format!("{left}{right}");
+            if tokens.iter().all(|(text, _)| *text != joined) {
+                tokens.push((joined, NORMAL));
+            }
+        }
+        tokens.extend(more.iter().map(|&(text, kind)| (text.to_owned(), kind)));
+        let tokens: Vec<(&str, i32)> = tokens.iter().map(|(t, kind)| (&**t, *kind)).collect();
+        Self::bpe(pre, &tokens).set("merges", texts(merges))
     }
 
     /// Adds or replaces a `tokenizer.ggml.` key.
@@ -124,6 +146,64 @@ impl Header {
     pub fn load(&self) -> Result<Tokenizer, Error> {
         let bytes = self.encode();
         Tokenizer::from_gguf(&Gguf::parse(&bytes).expect("the header is valid GGUF"))
+    }
+}
+
+/// GPT-2's alphabet by its definition: a printable byte of Latin-1 is its own
+/// character, and the others get the characters from U+0100 on, in order.
+pub fn byte_alphabet() -> [char; 256] {
+    let mut others = '\u{100}'..;
+    std::array::from_fn(|b| match b {
+        0x21..=0x7e | 0xa1..=0xac | 0xae..=0xff => char::from(b as u8),
+        _ => others.next().expect("there are enough characters"),
+    })
+}
+
+/// SplitMix64 with a fixed seed, so that a failure repeats.
+pub struct Random(pub u64);
+
+impl Random {
+    pub fn below(&mut self, n: usize) -> usize {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        ((z ^ (z >> 31)) % n as u64) as usize
+    }
+
+    pub fn pick<T: Copy>(&mut self, from: &[T]) -> T {
+        from[self.below(from.len())]
+    }
+
+    /// Up to 40 parts: any code point, one of a common script, whitespace,
+    /// punctuation, a control character, or one of `texts`.
+    pub fn text(&mut self, texts: &[&str]) -> String {
+        let mut out = String::new();
+        for _ in 0..self.below(41) {
+            let (first, count) = match self.below(12) {
+                0 => (0, 0x11_0000),
+                1 => (0, 0x20),
+                2 => (0x80, 0x780),
+                3 => (0x300, 0x70),
+                4 => (0x4e00, 0x5200),
+                5 => (0x1f300, 0x400),
+                6 | 7 => (0x20, 0x5f),
+                8 => {
+                    out.push_str(
+                        self.pick(&[" ", "  ", "\n", "\r\n", "\t", "\u{a0}", "'s", "'LL"]),
+                    );
+                    continue;
+                }
+                9 if !texts.is_empty() => {
+                    out.push_str(self.pick(texts));
+                    continue;
+                }
+                _ => (0x61, 26),
+            };
+            // `None` for a surrogate.
+            out.extend(char::from_u32((first + self.below(count)) as u32));
+        }
+        out
     }
 }
 

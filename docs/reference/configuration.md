@@ -117,10 +117,10 @@ or misspelled.
 also turn off the bans on `str::replace` and `f32::max`.
 
 `clippy::indexing_slicing` is off. With Clippy 0.1.100 and outside tests, it
-fires in 97 places: 19 in `kernels`, 18 in `xtask`, 9 in `gguf`, 36 in `model`,
-5 in `bench`, 5 in `cli` and 5 in `tokenizer`. The 14 in `sha256.rs` count once, although `bench` compiles
-that file too. The parser has 4 of the 9 in `gguf`, and `card.rs` has the other
-5. Each of the 4 is in bounds because of a check that has already run or because
+fires in 110 places: 19 in `kernels`, 18 in `xtask`, 11 in `gguf`, 36 in `model`,
+5 in `bench`, 7 in `cli` and 14 in `tokenizer`. The 14 in `sha256.rs` count once, although `bench` compiles
+that file too. The parser and its types have 6 of the 11 in `gguf`, and `card.rs` has the other
+5. Each of the 6 is in bounds because of a check that has already run or because
 of its type, so the lint would add exceptions and find no bug. The strictness,
 truncation and mutation tests cover the parser instead.
 

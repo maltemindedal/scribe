@@ -24,7 +24,7 @@ The ignored test `stories260k_refuses_a_token_past_its_context` in the `model` c
 
 Two more tests in `crates/cli/tests/qwen3.rs`, `qwen3_agrees_with_transformers_at_every_layer` and `qwen3_continues_a_prompt_as_transformers_does`, need what `cargo xtask reference` writes, and so does `qwen3_has_the_same_bits_for_every_split` in the `model` crate. `qwen3_q8_0_agrees_with_llama_cpp` and `qwen3_q8_0_continues_a_prompt_as_llama_cpp_does` hold for one platform. This mode skips all of these, and `test` lists them as ignored.
 
-The ignored test `vocabularies_match_the_llama_cpp_goldens` in the `tokenizer` crate loads the vocabularies of Qwen3-0.6B and SmolLM2-135M. It compares where a text is cut at special tokens with every line of `tests/golden/tokenizer/<stem>.jsonl`, and the ids with the lines that need no pre-tokenizer. It also checks the stop tokens, the tokens that are never sampled, and the error for the two stories models.
+The ignored test `vocabularies_match_the_llama_cpp_goldens` in the `tokenizer` crate loads the vocabularies of Qwen3-0.6B and SmolLM2-135M. It compares the ids of every line of `tests/golden/tokenizer/<stem>.jsonl` and of every code point in `<stem>.sweep.txt`, and decodes the ids of the lines and of 5,000 random texts back to the text. SmolLM2 loses the bytes that it has no token for, in 8 texts of the corpus. It also checks the stop tokens, the tokens that are never sampled, and the error for the two stories models.
 
 ## Sub-features
 

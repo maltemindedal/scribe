@@ -47,7 +47,7 @@ struct Allowed {
 const ALLOWED: &[Allowed] = &[
     Allowed {
         krate: "cli",
-        normal: &["bench", "gguf", "model"],
+        normal: &["bench", "gguf", "model", "tokenizer"],
         dev: &[],
         build: &[],
     },

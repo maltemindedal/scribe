@@ -5,8 +5,9 @@ passing tests and a running `scribe` binary. It assumes you have used a
 terminal before but not necessarily Rust.
 
 Scribe is early in development. Today the workspace builds, the GGUF parser
-is tested, `scribe info` prints the header of a GGUF file, and
-`scribe dump-logits` runs a Llama or Qwen3 model on token ids, slowly.
+is tested, `scribe info` prints the header of a GGUF file, `scribe tokenize`
+prints the token ids of a text, and `scribe dump-logits` runs a Llama or Qwen3
+model on token ids, slowly.
 It does not generate text yet; the [roadmap](https://github.com/maltemindedal/scribe/issues/1)
 lists what comes next.
 
@@ -113,6 +114,9 @@ Commands:
                  tokens, and write logits and activations for `compare`
   info [--json] <FILE>
                  Print the metadata and tensor table of a GGUF file
+  tokenize <MODEL> [--ids|--pieces] [--add-special] [--parse-special]
+           [--] [TEXT]
+                 Print the token ids of a text, or of stdin
 
 Other commands are planned; see the roadmap at
 https://github.com/maltemindedal/scribe/issues/1

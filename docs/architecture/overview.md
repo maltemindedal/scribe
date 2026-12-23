@@ -4,10 +4,10 @@ Scribe is a Cargo workspace of eleven crates. Each crate owns one layer of an
 LLM inference engine. Today the GGUF parser, owned and mapped files, and
 the align-1 block structs are implemented. `model` runs a scalar `f32` forward
 pass with a KV cache for `llama` and `qwen3` files. `xtask` fetches pinned models, and
-`bench` compares reference dumps. The `scribe` binary has two commands,
-`info` and `dump-logits`. `sampler` picks tokens and matches stop strings, but no command
-uses it yet. `tokenizer` loads a vocabulary, but does not turn text into ids
-yet. The engine and server crates are stubs whose
+`bench` compares reference dumps. `tokenizer` turns text into ids and back for
+byte-level BPE models. The `scribe` binary has three commands, `info`,
+`dump-logits` and `tokenize`. `sampler` picks tokens and matches stop strings, but no command
+uses it yet. The engine and server crates are stubs whose
 boundaries are fixed in their manifests and crate docs.
 
 The project goal, milestones and build order live in the
@@ -19,7 +19,7 @@ The project goal, milestones and build order live in the
 |---|---|---|
 | `gguf` | GGUF file parsing, mmap, tensor views | Header parser, files in owned memory or mapped (both through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
 | `mapfile` | Bounded owned file reads, and a read-only private mapping; the only `mmap` call | `read_file`, `Mapped::open`, the advise and lock calls. One `unsafe` block. |
-| `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Loads the vocabulary, merges and special tokens of byte-level BPE files with the defaults of the pinned llama.cpp, cuts a text at special tokens ([rules](../tokenizer.md#loading-a-vocabulary)), and splits the text between them into words ([pre-tokenizer](../tokenizer.md#splitting-a-text-into-words)). The merge loop, decoding, SentencePiece and chat templates are not built. |
+| `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Loads the vocabulary, merges and special tokens of byte-level BPE files with the defaults of the pinned llama.cpp, [encodes](../tokenizer.md#encoding) a text as llama.cpp does, and [decodes](../tokenizer.md#decoding) ids to bytes. A streaming decoder, SentencePiece and chat templates are not built. |
 | `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar operations the forward pass needs ([numerics](../numerics.md)): `f32`, attention over the past of one KV head, and for Q8_0 the activation quantiser, the matrix product and an embedding row lookup. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` uses it for F32, F16 and BF16. SIMD kernels, products with other quantised types and the thread pool are not built. |
 | `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights, KV cache, memory budget and scalar forward pass for `llama` and `qwen3` files with F32, F16, BF16 and Q8_0 matrices. Q8_0 matrices are applied without decoding them. It does not run `qwen2`, other types or `rope_freqs.weight`. |
 | `sampler` | Logit processing and token sampling | The sampling chain with a seeded draw, and stop strings with holdback. Not connected to `model`. |
@@ -27,7 +27,7 @@ The project goal, milestones and build order live in the
 | `server` | HTTP server and OpenAI-compatible API | Stub |
 | `bench` | Benchmarks, and comparison against reference dumps: the dump reader and its evidence files, NMSE and logit KL divergence, and versioned acceptance profiles for llama.cpp and Hugging Face references. `compare` reports and `accept` decides ([how](../../tools/llama.cpp/README.md#accepting)). It compiles the SHA-256 source file of `xtask` by path. | Comparison tools and three profiles; no benchmarks yet |
 | `xtask` | Developer tasks run as `cargo xtask` | `models fetch` ([MODELS.md](../../MODELS.md)), `docs-check`, `pr-check` and `reference` ([Hugging Face dumps](../../tools/reference/README.md)) implemented |
-| `cli` | The `scribe` binary | `info`, `dump-logits`, `--help` and `--version` ([reference](../reference/cli.md)) |
+| `cli` | The `scribe` binary | `info`, `dump-logits`, `tokenize`, `--help` and `--version` ([reference](../reference/cli.md)) |
 
 _As of 2026-10; source of truth: each crate's `Cargo.toml` `description` and
 `src/lib.rs` (or `src/main.rs`) doc comment._
@@ -35,7 +35,7 @@ _As of 2026-10; source of truth: each crate's `Cargo.toml` `description` and
 `gguf` depends on `kernels` and on `mapfile`. `mapfile` depends on `memmap2`
 (which depends on `libc`) and on no workspace crate. `model` depends on
 `gguf` and `kernels`. Its tests also use `bench`. `cli` depends on `bench`,
-`gguf` and `model`; it takes the dump writer from `bench`, so `scribe` writes
+`gguf`, `model` and `tokenizer`; it takes the dump writer from `bench`, so `scribe` writes
 the format `compare` reads. `tokenizer` depends on `gguf`. No other crate depends on another, and the
 crates.io packages `memmap2` and `libc` are the only third-party
 dependencies outside tests. The tests of `tokenizer` use `fancy-regex`, which

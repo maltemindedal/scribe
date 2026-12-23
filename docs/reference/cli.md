@@ -9,7 +9,8 @@ after `cargo build`.
 Usage: scribe <COMMAND>
 ```
 
-The commands are [`info`](#info) and [`dump-logits`](#dump-logits). Planned commands are tracked on the
+The commands are [`info`](#info), [`dump-logits`](#dump-logits) and
+[`tokenize`](#tokenize). Planned commands are tracked on the
 [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 
 ## Options
@@ -234,3 +235,57 @@ ids are checked before anything is written. The command rejects:
 - a run that needs more than 32 GiB of memory, before any weight is read;
 - no ids, more ids than the `context_length` of the model, and an id outside the
   vocabulary, with its position.
+
+## `tokenize`
+
+```text
+scribe tokenize <MODEL> [--ids|--pieces] [--add-special] [--parse-special] [--] [TEXT]
+```
+
+Prints the token ids of a text, the same as llama.cpp gives
+([rules](../tokenizer.md#encoding)). It reads only the header of the model file,
+so the size of the weights does not matter. The default
+[limits](gguf-parser.md#limits) of the parser apply.
+
+| Argument | Meaning |
+|---|---|
+| `<MODEL>` | A GGUF file with a [supported](../tokenizer.md#loading-a-vocabulary) byte-level BPE tokenizer. |
+| `TEXT` | The text. Without it, the command reads stdin to the end, into memory. |
+| `--ids` | Print the ids on one line, separated by commas. This is the default. `dump-logits --ids` takes such a line. |
+| `--pieces` | Print a line per token: the id, a tab and [what the token stands for](../tokenizer.md#decoding), in quotes. |
+| `--add-special` | Add the BOS and EOS tokens that the model asks for. |
+| `--parse-special` | Turn the text of a control token, such as `<\|im_start\|>`, into that token. User-defined tokens, such as Qwen3's `<think>`, are found without it. |
+| `--` | End of the options, for a text that starts with `-`. |
+
+The options can be anywhere before `--`. `llama-tokenize` has both special-token
+options on by default. Here they are off, so by default a text gives only its own tokens.
+
+```text
+$ scribe tokenize models/Qwen3-0.6B-Q8_0.gguf 'Hello, world!'
+9707,11,1879,0
+$ echo 'a 🌣' | scribe tokenize models/Qwen3-0.6B-Q8_0.gguf --pieces
+64	"a"
+11162	" \xf0\x9f"
+234	"\x8c"
+96	"\xa3"
+198	"\n"
+```
+
+- **Stdin is taken as it is**, with the newline at its end. `echo` adds one, and
+  `printf %s` does not.
+- **An empty text** gives an empty line with `--ids`, and no output with `--pieces`.
+- **Pieces** are written as Rust string literals, so neither the text nor the
+  file can send control sequences to the terminal. `"` and `\` get a backslash.
+  Newline, carriage return, tab and NUL become `\n`, `\r`, `\t` and `\0`. Other
+  characters that are not printable, such as U+202E, and most combining marks
+  become `\u{202e}`, with the number in hex. This covers every character that
+  [`info` escapes](#escaping), in another spelling. A byte that is not
+  part of a whole character in this token becomes `\xf0`.
+
+On success the command exits 0. Errors go to stderr as `error: <message>` with
+exit code 1: bad arguments, `--ids` together with `--pieces`, a file that
+[`info`](#exit-codes) rejects, one without a supported tokenizer, a text or
+stdin that is not UTF-8, with the offset of the first bad byte, and output that
+cannot be written. The model is read before stdin. Paths and names from the file
+are escaped like pieces, except for quotes and backslashes. When the reader of a pipe stops
+early, the command stops without a message and exits 0.

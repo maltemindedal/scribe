@@ -3,6 +3,7 @@
 
 mod dump_logits;
 mod info;
+mod tokenize;
 
 use std::error::Error;
 use std::ffi::OsString;
@@ -20,6 +21,9 @@ Commands:
                  tokens, and write logits and activations for `compare`
   info [--json] <FILE>
                  Print the metadata and tensor table of a GGUF file
+  tokenize <MODEL> [--ids|--pieces] [--add-special] [--parse-special]
+           [--] [TEXT]
+                 Print the token ids of a text, or of stdin
 
 Other commands are planned; see the roadmap at
 https://github.com/maltemindedal/scribe/issues/1
@@ -40,6 +44,7 @@ fn main() -> ExitCode {
         Some("-V" | "--version") => print(concat!("scribe ", env!("CARGO_PKG_VERSION"), "\n")),
         Some("dump-logits") => utf8(args).and_then(|args| dump_logits::run(args.into_iter())),
         Some("info") => info::run(args),
+        Some("tokenize") => tokenize::run(args),
         _ => Err(format!("unknown command '{}'\n\n{HELP}", command.display()).into()),
     };
     exit(result)

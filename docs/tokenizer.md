@@ -1,10 +1,9 @@
 # Tokenizer
 
 What the `tokenizer` crate does, and the texts and token ids that it has to
-reproduce. The crate loads a vocabulary, cuts a text at special tokens and
-splits the rest into words. It does not turn a text into ids yet
-([roadmap](https://github.com/maltemindedal/scribe/issues/1)). The
-[test data](#files) comes from llama.cpp.
+reproduce. The crate loads a byte-level BPE vocabulary, turns a text into ids
+and ids into bytes. [`scribe tokenize`](reference/cli.md#tokenize) does the
+first on the command line. The [test data](#files) comes from llama.cpp.
 
 ## Scribe follows llama.cpp
 
@@ -167,6 +166,77 @@ the first case as at an unassigned one:
   U+1C89. They are unassigned in llama.cpp. The marks matter for `Qwen35` only.
 - **U+017F**, with the expressions of `tokenizer.json`, as above.
 
+## Encoding
+
+`Tokenizer::encode(text, add_special, parse_special)` gives the ids of a text:
+
+1. With `add_special`, the BOS token, if the file or the preset asks for one.
+2. The text, [cut at special tokens](#special-tokens). `parse_special` also
+   finds the control tokens. Leave it off for text from a user, who could
+   otherwise end a chat turn by writing `<|im_end|>`.
+3. Each piece between them, [split into words](#splitting-a-text-into-words).
+   A preset whose whole words skip the merges looks up the word first.
+4. Each other word as the tokens of its bytes, merged. Of all adjacent pairs
+   that have a merge, the one with the lowest rank merges, and of equal ranks
+   the one furthest left, until no pair is left.
+5. With `add_special`, the EOS token, if the file asks for one.
+
+- **Two BOS tokens.** `add_special` does not look whether the text has a BOS
+  token already. llama.cpp keeps both too, and logs a warning. Scribe has no
+  warning.
+- **Bytes without a token** are left out of the ids, without an error, as in
+  llama.cpp. The bytes on both sides of one do not merge.
+- **Long words.** The words of a text can be as long as the text. The merge loop
+  keeps the pairs in a heap, so a word of n bytes takes O(n log n) time. A word of
+  1 MB needs about 50 to 100 MB while it is encoded. Each thread keeps its buffers for
+  the next call, at most about 200 KB of them. A test counts the work and the
+  memory for words of 1 MB.
+
+## Decoding
+
+`Tokenizer::decode(ids)` gives bytes, because a token can end inside a character.
+An id outside the vocabulary is an `UnknownToken` error with its position.
+
+| Token | Gives |
+|---|---|
+| Normal | The bytes that its text stands for in the GPT-2 byte alphabet, where `Ġ` is a space. |
+| Control, unknown, user-defined | Its text, such as `<\|im_end\|>`. BOS and EOS are no exception. |
+| Unused, or of an unknown type | Nothing. |
+| Byte | The byte, for a text such as `<0xF0>`. Otherwise nothing. |
+
+This is llama.cpp's `llama_detokenize` with `unparse_special` and without
+`remove_special`. There is no flag to leave control tokens out yet
+([#17](https://github.com/maltemindedal/scribe/issues/17)). These are the
+differences, and none affects a committed model:
+
+- For the presets `Llama3` and `Gpt2`, `llama_detokenize` afterwards removes some
+  spaces, such as the one in `" !"`. Its function for a single token
+  does not, and neither does Scribe.
+- When the text of a normal token has a character that is not in the byte
+  alphabet, llama.cpp writes `[UNK_BYTE_0x` and more in its place. Scribe gives the character
+  itself. `encode` never gives such a token.
+- `llama_detokenize` drops one space at the start for a file that sets
+  `tokenizer.ggml.add_space_prefix` to true. Scribe does not read that key.
+- A byte token whose text is not two hex digits in `<0x…>` gives nothing.
+  llama.cpp reads the digits among its fourth and fifth byte, and does not load
+  a file with a byte token shorter than three bytes.
+
+### Round trip
+
+`decode(encode(text)) == text` holds for every text and all four combinations of
+the flags when three things are true of the vocabulary:
+
+- Every byte has a token. This is true of Qwen3 and **not of SmolLM2**, which
+  lacks [21 bytes](#what-the-goldens-depend-on). A text with such a byte comes
+  back without it, silently, and otherwise unchanged. The same ids as llama.cpp and the
+  same text are not both possible there. It concerns 8 of the 936 texts of the
+  corpus: seven with control characters, and U+50000.
+- `add_special` adds nothing, as for both committed models. Otherwise the result
+  has the text of the BOS or EOS token too.
+- The tokens of single bytes, and those that merges and whole words give, are
+  normal tokens, or control, unknown or user-defined ones with a text of
+  printable ASCII. This is true of both models.
+
 ## Files
 
 Everything is in [`tests/golden/tokenizer/`](../tests/golden/tokenizer).
@@ -214,8 +284,8 @@ Swedish legal text, CJK, emoji, combining marks, unassigned code points,
 control characters, special-token strings, other scripts, punctuation, and
 long texts with one of about 10 KB.
 
-To add a text, append a line and run the generator. A text that the test of
-the vocabulary loader compares also raises the counts in
+To add a text, append a line and run the generator. A text with a byte that
+SmolLM2 has no token for also raises `corpus_with_loss` in
 [`goldens.rs`](../crates/tokenizer/tests/goldens.rs). A text needs one spelling
 only, so the checker prints the line to use when an escape is missing.
 
@@ -282,8 +352,8 @@ There `add_special` does matter: both models ask for a BOS token.
 |---|---|---|
 | `python3 tools/tokenizer/check_golden.py` | Python only | A missing, incomplete or edited file, metadata that disagrees with the pins, and a changed known id. |
 | `python3 tools/tokenizer/gen_golden.py --check` | The llama.cpp build and the models | Any id, hash or text that differs from what llama.cpp gives now. It writes nothing. |
-| `cargo test -p tokenizer --test goldens -- --ignored` | Qwen3 and the other [CI models](guides/running-the-model-tests.md) | A text that Scribe cuts at other places than llama.cpp, for every line. A word that ends inside a token of llama.cpp, for every line. Another id, for the lines that are only special tokens and runs of ASCII letters, which are one word each. |
-| `cargo test -p tokenizer` | Nothing | A text that is split into other words than the [regular expressions](#the-oracle) give, and work that is not linear. |
+| `cargo test -p tokenizer --test goldens -- --ignored` | Qwen3 and the other [CI models](guides/running-the-model-tests.md) | Any id that differs from llama.cpp's, for every line and every code point of the sweep. A text that does not [come back](#round-trip) from its ids, for every line and 5,000 random texts, or that loses anything but the bytes without a token. |
+| `cargo test -p tokenizer` | Nothing | A text that is split into other words than the [regular expressions](#the-oracle) give, merges in another order than the rules above on small random vocabularies, a golden file with a missing line, and work that is not linear. |
 | `python3 tools/tokenizer/gen_unicode.py --check` | The llama.cpp source | A character class that differs from llama.cpp's table. |
 | `python3 tools/tokenizer/diagnose.py` | The llama.cpp source and Qwen3 | A Qwen3 id that the independent Python port gives differently. |
 

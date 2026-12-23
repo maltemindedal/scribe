@@ -19,3 +19,4 @@ workspace = true
 bench = { version = "0.1.0", path = "../bench" }
 gguf = { version = "0.1.0", path = "../gguf" }
 model = { version = "0.1.0", path = "../model" }
+tokenizer = { version = "0.1.0", path = "../tokenizer" }

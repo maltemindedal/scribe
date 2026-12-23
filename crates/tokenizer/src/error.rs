@@ -1,4 +1,4 @@
-//! Why a file's tokenizer did not load.
+//! Why a file's tokenizer did not load, and why ids did not decode.
 
 use std::fmt;
 
@@ -98,3 +98,24 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+/// An id that is not in the vocabulary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnknownToken {
+    /// Where the id is in the list.
+    pub position: usize,
+    pub id: u32,
+    pub n_tokens: usize,
+}
+
+impl fmt::Display for UnknownToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "token {} at position {} is outside the vocabulary of {}",
+            self.id, self.position, self.n_tokens
+        )
+    }
+}
+
+impl std::error::Error for UnknownToken {}
