@@ -7,6 +7,7 @@
 #   default models: stories15M-q8_0 Qwen3-0.6B-Q8_0 (fetch them with `cargo xtask models fetch`)
 #   scribe-tiny-f32 is the generated model from tools/tiny-model (see README.md).
 #   LENGTHS="1 17 128" sets the sequence lengths (token ids from tools/llama.cpp/tokens/).
+#   FILTER=REGEX dumps only the tensors whose name matches it, and the logits.
 # Output: $SCRIBE_MODELS/reference/llama.cpp/<model>/<len>/ (default models/), each with
 # index.tsv, *.f32, tokens.txt, BUILD_INFO and SHA256SUMS; <model>/kld/ holds the
 # llama-perplexity logs.
@@ -25,7 +26,9 @@ THREADS="${THREADS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}"
 # backend repacks them for AMX (or AArch64) kernels, which made two runs of the
 # same build disagree (Qwen3 128 tokens, 8 threads, native AMX build: mean KLD
 # 5.6e-3, 3.9e-3 to 9.9e-3 across runs; see README.md) and ties results to the CPU.
-LLAMA_ARGS=(-t "$THREADS" -nr)
+# The rest keeps K and V in f32, as Scribe does. By default llama.cpp rounds them to
+# F16, in the cache and again for flash attention (README.md, Gotchas).
+LLAMA_ARGS=(-t "$THREADS" -nr -ctk f32 -ctv f32 -fa off)
 [ "$#" -gt 0 ] || set -- stories15M-q8_0 Qwen3-0.6B-Q8_0
 
 bash "$HERE/build.sh"
@@ -34,20 +37,18 @@ BIN="$(sed -n 's/^bin=//p' "$HERE/build/BUILD_INFO")"
 for model in "$@"; do
   gguf="$MODELS/$model.gguf"
   [ -f "$gguf" ] || { echo "error: $gguf not found; run cargo xtask models fetch" >&2; exit 1; }
-  # By default llama.cpp rounds K and V to F16, in the cache and again for flash
-  # attention. For the generated F32 model that hides differences below NMSE 1e-6.
-  args=("${LLAMA_ARGS[@]}")
-  if [ "$model" = scribe-tiny-f32 ]; then args+=(-ctk f32 -ctv f32 -fa off); fi
   for len in $LENGTHS; do
     ids="$INPUTS/tokens/$model-$len.txt"
     [ -f "$ids" ] || { echo "error: no token ids $ids" >&2; exit 1; }
     dir="$OUT/$model/$len"
     rm -rf "$dir" "$dir.log"; mkdir -p "$(dirname "$dir")"  # scribe-dump creates $dir
-    "$BIN/scribe-dump" --tokens "$ids" --out "$dir" -m "$gguf" "${args[@]}" > "$dir.log" 2>&1 \
+    "$BIN/scribe-dump" --tokens "$ids" --out "$dir" ${FILTER:+--filter "$FILTER"} \
+      -m "$gguf" "${LLAMA_ARGS[@]}" > "$dir.log" 2>&1 \
       || { tail -20 "$dir.log" >&2; exit 1; }
     mv "$dir.log" "$dir/scribe-dump.log"
     cp "$ids" "$dir/tokens.txt"
-    { cat "$HERE/build/BUILD_INFO"; echo "model=$model.gguf"; echo "model_sha256=$(sha256sum "$gguf" | cut -d' ' -f1)"; echo "threads=$THREADS"; echo "llama_args=${args[*]}"; echo "$(grep -m1 "system_info" "$dir/scribe-dump.log")"; } > "$dir/BUILD_INFO"
+    # Without the local path of the build, so that another checkout writes the same file.
+    { grep -v '^bin=' "$HERE/build/BUILD_INFO"; echo "model=$model.gguf"; echo "model_sha256=$(sha256sum "$gguf" | cut -d' ' -f1)"; echo "threads=$THREADS"; echo "llama_args=${LLAMA_ARGS[*]}"; echo "$(grep -m1 "system_info" "$dir/scribe-dump.log")"; } > "$dir/BUILD_INFO"
     (cd "$dir" && sha256sum -- *.f32 tokens.txt index.tsv BUILD_INFO > SHA256SUMS)
     echo "dumped $model len=$len: $(($(wc -l < "$dir/index.tsv") - 1)) tensors + logits -> $dir"
   done

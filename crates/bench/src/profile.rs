@@ -12,10 +12,10 @@
 //! | `case.N` | The SHA-256 of `N/SHA256SUMS` in the reference, for a run of `N` positions. |
 //! | `tensor.NAME` | The ggml type and `ne0` of a tensor, in the order they are computed. In format 2 also `ne0,ne1`, for a tensor with one row per head. |
 //! | `bound.METRIC` | `nmse`, `max_abs`, `max_kld`, `mean_kld` and `min_same_top`. |
-//! | `bound.near_tie` | Format 2 only. Another top token is excused where the reference puts it less than this below its own. |
+//! | `bound.near_tie` | Required in format 2, optional in format 1. Another top token is excused where the reference puts it less than this below its own. |
 //!
 //! The formats differ in the `reference` keys they require, in tensors with
-//! heads and in `near_tie`.
+//! heads and in whether `near_tie` is required.
 //!
 //! A value the two sides may differ in is one the profile gives twice, once
 //! for each side. So `reference.model_sha256` and `test.model_sha256` differ
@@ -43,6 +43,11 @@ pub const PUBLISHED: &[Published] = &[
         name: "qwen3-0.6b-f32",
         version: 1,
         text: include_str!("../profiles/qwen3-0.6b-f32-1.txt"),
+    },
+    Published {
+        name: "qwen3-0.6b-q8_0",
+        version: 1,
+        text: include_str!("../profiles/qwen3-0.6b-q8_0-1.txt"),
     },
 ];
 
@@ -116,7 +121,7 @@ pub struct Bounds {
     pub min_same_top: f64,
     /// A position whose top token differs still counts as agreeing when the
     /// reference logit of the other token is less than this below the largest.
-    /// `None` in format 1, where nothing is excused.
+    /// `None` excuses nothing. Only format 1 can leave it out.
     pub near_tie: Option<f64>,
 }
 
@@ -240,11 +245,8 @@ impl Profile {
             mean_kld: fields.bound("mean_kld", f64::MAX)?,
             min_same_top: fields.bound("min_same_top", 100.0)?,
             near_tie: match (transformers, fields.get("bound.near_tie")) {
-                (true, _) => Some(fields.bound("near_tie", f64::MAX)?),
                 (false, Err(_)) => None,
-                (false, Ok(_)) => {
-                    return Err(ProfileError("`bound.near_tie` needs format 2".to_owned()));
-                }
+                _ => Some(fields.bound("near_tie", f64::MAX)?),
             },
         };
         Ok(Profile {

@@ -1,0 +1,62 @@
+# The scalar Q8_0 path on Qwen3-0.6B, against the pinned llama.cpp on the same
+# GGUF file (tools/llama.cpp/README.md, "Q8_0 against llama.cpp").
+format = 1
+profile = qwen3-0.6b-q8_0
+version = 1
+
+# K and V in F32, as in Scribe. On this CPU llama.cpp's quantiser rounds ties to
+# even, and at 256 positions its kernel adds the blocks of a row in order. That
+# kernel fuses the multiplication with the addition and Scribe's does not, so the
+# first Q8_0 product already differs in the last bits.
+reference.llama_cpp_commit = 358a420ec4ed59b6b0be08b1d1f71dd478b99a99
+reference.llama_args = -t 8 -nr -ctk f32 -ctv f32 -fa off
+reference.model_sha256 = 9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031
+test.engine = scribe
+test.architecture = qwen3
+test.mode = scalar-q8_0
+test.model_sha256 = 9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031
+
+# One arm64 Mac with MATMUL_INT8. The bounds were measured there, so they are for
+# this target only. A dump from another CPU or compiler has another checksum and
+# is refused: publish a new version with it.
+test.target = aarch64-apple-darwin
+case.256 = 3998d965c97d583f1054a752b487053f43df5b8a7454f40a13a67b9c297c5601
+
+# Calibration, 2026-12-23: arm64 macOS, Apple clang 21.0.0, rustc 1.100.1, release
+# build. The worst position of any tensor below, then the KLD of the logits:
+#
+#                                 max_abs  nmse    max_kld  mean_kld  same_top
+# Scribe                          8.0      6.7e-3  2.2e-2   2.0e-3    97.3%
+# llama.cpp, 1-row NEON kernel    9.8      3.4e-3  1.2e-2   1.9e-3    98.0%
+# llama.cpp, llamafile kernel     8.5      4.7e-3  1.3e-2   1.8e-3    98.4%
+# Scribe, integers truncated      619      6.9e-2  2.3e-1   1.2e-2    94.9%
+# Scribe, scale amax / 128        38.8     9.1e-3  1.9e-2   3.0e-3    98.0%
+#
+# The first three are correct and must pass. The last two are wrong and must
+# fail. mean_kld is the main bound. max_abs is needed too, because it alone
+# rejects the scale amax / 128. The 1-row kernel ran 255 positions, because it
+# needs an odd number. Rounding ties away from zero (8.6, 4.1e-3, 2.5e-2, 2.2e-3,
+# 98.0%) cannot be told from a correct result here. The tests of the quantiser
+# find it.
+bound.nmse = 1e-2
+bound.max_abs = 20
+bound.max_kld = 0.1
+bound.mean_kld = 4e-3
+# #24 asks for 99% equal top tokens. Scribe has 97.3% (249 of 256), and llama.cpp
+# with another of its own kernels has 98.0% and 98.4%, so the plain percentage
+# measures ties here. Decided on 2026-12-23: a different top token is excused where
+# the reference has the two within near_tie, and every other position has to
+# agree. On 7 other texts of 255 positions llama.cpp differed from itself at gaps
+# up to 0.346, and up to 0.365 with its quantiser that rounds ties away from zero.
+# That gave 0.4, before Scribe ran on them. Here the largest gap is 0.289.
+# The reference has its top two within 0.4 at 69 of the 256 positions. The two
+# wrong results above pass this bound as well. It catches larger errors: without
+# the last block of each row, 45 positions are not excused.
+bound.min_same_top = 100
+bound.near_tie = 0.4
+
+# Only the end of the pass. In layers 10 to 13 a single position of llama.cpp
+# differs from itself by an nmse of up to 0.1.
+tensor.l_out-27 = f32 1024
+tensor.result_norm = f32 1024
+tensor.logits = f32 151936

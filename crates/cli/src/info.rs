@@ -184,8 +184,8 @@ fn architecture<'a>(gguf: &Gguf<'a>) -> Option<&'a str> {
 /// refuses them, even if `kernels` has a dequantiser.
 fn kernel(ty: GgmlType) -> &'static str {
     match ty {
-        GgmlType::F32 => "full",
-        GgmlType::F16 | GgmlType::Bf16 | GgmlType::Q8_0 => "decoded",
+        GgmlType::F32 | GgmlType::Q8_0 => "full",
+        GgmlType::F16 | GgmlType::Bf16 => "decoded",
         _ => "none",
     }
 }

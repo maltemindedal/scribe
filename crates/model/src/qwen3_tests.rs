@@ -11,11 +11,12 @@ use bench::dump::{Dump, Tensor};
 use kernels::scalar::RopePairing;
 
 use crate::forward::{KvHead, kv_head};
+use crate::matrix::Matrix;
 use crate::tests::tiny_model;
 use crate::{Activation, Architecture, Error, Model};
 
 #[path = "../../../tools/reference/tiny-qwen3/tiny_qwen3.rs"]
-mod tiny_qwen3;
+pub(crate) mod tiny_qwen3;
 
 use tiny_qwen3::tiny_qwen3;
 
@@ -143,7 +144,10 @@ fn an_output_that_is_not_the_embedding_fails_at_the_logits() {
     let mut model = load();
     assert!(model.config.tied_output && model.output.is_none());
     let mut other = model.token_embd.clone();
-    other.rotate_left(model.config.n_embd);
+    let Matrix::F32(values) = &mut other else {
+        panic!("{other:?}");
+    };
+    values.rotate_left(model.config.n_embd);
     model.output = Some(other);
     let wrong = misses(&model, 17, kv_head, ACCEPT);
     first_is(&wrong, "logits", 0);

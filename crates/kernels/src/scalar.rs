@@ -1,5 +1,5 @@
-//! Scalar `f32` operations for the forward pass, and the dequantisers. None of
-//! them allocates.
+//! Scalar operations for the forward pass in `f32` and Q8_0, and the
+//! dequantisers. None of them allocates.
 //!
 //! Each `f32` operation asserts that its slices fit together. `zip` would
 //! otherwise stop at the shorter one and return a plausible wrong result.
@@ -15,6 +15,7 @@ use crate::BlockQ8_0;
 pub use crate::dequantize::{DequantizeError, dequantize_row};
 pub use crate::expf::expf;
 pub use crate::float16::{bf16_to_f32, f16_to_f32, f32_to_f16};
+pub use crate::q8_0::{matvec_q8_0, quantize_row_q8_0, vec_dot_q8_0_q8_0};
 
 /// Running values per reduction: four NEON or two AVX2 registers of `f32`.
 const LANES: usize = 16;

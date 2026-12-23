@@ -18,9 +18,9 @@ The ignored test `stories260k_every_header_prefix_is_an_error` checks that `stor
 
 The ignored test `info_matches_the_ci_models` in the `cli` crate runs `scribe info` on the four CI models. It compares the JSON with the header cards, checks the tensor count of every type, and compares the text for `stories260K` with `crates/cli/tests/golden/stories260K.txt`. It needs `python3`.
 
-The ignored test `dump_logits_runs_the_pinned_qwen3_q8_0_file` in the `cli` crate runs `scribe dump-logits` on Qwen3-0.6B-Q8_0 at 17 positions. It checks the top token of every position after the first, the names and shapes of the 479 tensors, and that an id outside the vocabulary is refused before anything is written. It needs about 3 GB of memory.
+The ignored test `dump_logits_runs_the_pinned_qwen3_q8_0_file` in the `cli` crate runs `scribe dump-logits` on Qwen3-0.6B-Q8_0 at 17 positions. It checks the top token of every position against llama.cpp, the names and shapes of the 479 tensors, and that an id outside the vocabulary is refused before anything is written. It needs about 1.3 GB of memory.
 
-Two more tests of that file, `qwen3_agrees_with_transformers_at_every_layer` and `qwen3_continues_a_prompt_as_transformers_does`, need what `cargo xtask reference` writes. This mode skips them, and `test` lists them as ignored.
+Two more tests of that file, `qwen3_agrees_with_transformers_at_every_layer` and `qwen3_continues_a_prompt_as_transformers_does`, need what `cargo xtask reference` writes. `qwen3_q8_0_agrees_with_llama_cpp` and `qwen3_q8_0_continues_a_prompt_as_llama_cpp_does` hold for one platform. This mode skips all of these, and `test` lists them as ignored.
 
 The ignored test `vocabularies_match_the_llama_cpp_goldens` in the `tokenizer` crate loads the vocabularies of Qwen3-0.6B and SmolLM2-135M. It compares where a text is cut at special tokens with every line of `tests/golden/tokenizer/<stem>.jsonl`, and the ids with the lines that need no pre-tokenizer. It also checks the stop tokens, the tokens that are never sampled, and the error for the two stories models.
 

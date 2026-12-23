@@ -20,12 +20,12 @@ The project goal, milestones and build order live in the
 | `gguf` | GGUF file parsing, mmap, tensor views | Header parser, files in owned memory or mapped (both through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
 | `mapfile` | Bounded owned file reads, and a read-only private mapping; the only `mmap` call | `read_file`, `Mapped::open`, the advise and lock calls. One `unsafe` block. |
 | `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Loads the vocabulary, merges and special tokens of byte-level BPE files with the defaults of the pinned llama.cpp, cuts a text at special tokens ([rules](../tokenizer.md#loading-a-vocabulary)), and splits the text between them into words ([pre-tokenizer](../tokenizer.md#splitting-a-text-into-words)). The merge loop, decoding, SentencePiece and chat templates are not built. |
-| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar `f32` operations the forward pass needs ([numerics](../numerics.md)), with a Q8_0 embedding row lookup. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` uses it for F32, F16, BF16 and Q8_0. Quantised and SIMD dot products and the thread pool are not built. |
-| `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights and full-recompute `f32` forward pass for `llama` and `qwen3` files with F32, F16, BF16 and Q8_0 matrices. It does not run `qwen2`, other types or `rope_freqs.weight`, computes nothing with quantised weights, and has no KV cache. |
+| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar operations the forward pass needs ([numerics](../numerics.md)): `f32`, and for Q8_0 the activation quantiser, the matrix product and an embedding row lookup. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` uses it for F32, F16 and BF16. SIMD kernels, products with other quantised types and the thread pool are not built. |
+| `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights and full-recompute scalar forward pass for `llama` and `qwen3` files with F32, F16, BF16 and Q8_0 matrices. Q8_0 matrices are applied without decoding them. It does not run `qwen2`, other types or `rope_freqs.weight`, and has no KV cache. |
 | `sampler` | Logit processing and token sampling | The sampling chain with a seeded draw, and stop strings with holdback. Not connected to `model`. |
 | `engine` | Slots, prefix cache, scheduler | Stub |
 | `server` | HTTP server and OpenAI-compatible API | Stub |
-| `bench` | Benchmarks, and comparison against reference dumps: the dump reader and its evidence files, NMSE and logit KL divergence, and versioned acceptance profiles for llama.cpp and Hugging Face references. `compare` reports and `accept` decides ([how](../../tools/llama.cpp/README.md#accepting)). It compiles the SHA-256 source file of `xtask` by path. | Comparison tools and two profiles; no benchmarks yet |
+| `bench` | Benchmarks, and comparison against reference dumps: the dump reader and its evidence files, NMSE and logit KL divergence, and versioned acceptance profiles for llama.cpp and Hugging Face references. `compare` reports and `accept` decides ([how](../../tools/llama.cpp/README.md#accepting)). It compiles the SHA-256 source file of `xtask` by path. | Comparison tools and three profiles; no benchmarks yet |
 | `xtask` | Developer tasks run as `cargo xtask` | `models fetch` ([MODELS.md](../../MODELS.md)), `docs-check`, `pr-check` and `reference` ([Hugging Face dumps](../../tools/reference/README.md)) implemented |
 | `cli` | The `scribe` binary | `info`, `dump-logits`, `--help` and `--version` ([reference](../reference/cli.md)) |
 
@@ -145,11 +145,12 @@ split model. To detect the loss, check the file against a config with
 `tied_output` set to false.
 
 `model::Model::load` takes the bytes of a GGUF file and runs both steps. It
-rejects a valid model that the pass cannot run yet, and only then decodes the
-weights to `f32` in owned vectors, with `kernels::dequantize_row`. So a `Model`
+rejects a valid model that the pass cannot run yet, and only then copies the
+weights into owned vectors. It keeps the blocks of a Q8_0 matrix, and decodes the
+other types to `f32` with `kernels::dequantize_row`. So a `Model`
 does not borrow the file, and an unsupported type is reported, with every other
-one in the file, before the first weight is decoded. A tied
-model keeps one copy of the embedding. An unknown tensor is an error. So is an
+one in the file, before the first weight is copied. A tied
+model keeps one copy of the embedding, which is also its output matrix. An unknown tensor is an error. So is an
 unknown key under the architecture prefix, and any other key known to change
 the result in llama.cpp. Ignoring one would give wrong numbers without a crash.
 
@@ -158,6 +159,11 @@ logits of every position. It hands each intermediate result to a callback
 under llama.cpp's name for it. The callback borrows the buffer that the pass
 computed into. Nothing is copied or allocated for it, so an empty callback costs
 nothing. Query head `h` reads KV head `h / (n_head / n_head_kv)`.
+
+A Q8_0 matrix is applied to its activation in Q8_0
+([rules](../numerics.md#q8_0-rules)). The first Q8_0 matrix that needs an
+activation quantises it, and Q, K and V share the result, as do gate and up.
+Everything else in the pass is `f32`.
 
 `llama` and `qwen3` share this path. A `qwen3` layer also normalises each head of
 Q and K with an RMSNorm of `head_dim` weights, before RoPE, and pairs element `i`
@@ -169,8 +175,8 @@ not `n_embd` in Qwen3-0.6B.
 Correctness is checked by tests, and performance is never measured in CI
 ([ADR 0002](decisions/0002-correctness-only-ci.md)). CI runs on x86-64 Linux
 and arm64 macOS. Tests that need real model files are `#[ignore]`. CI fetches
-the pinned models and runs those tests, and skips the three that need reference
-files from llama.cpp or Hugging Face, which run locally
+the pinned models and runs those tests. It skips the five that need
+reference files or hold for one platform, which run locally
 ([Running the model tests](../guides/running-the-model-tests.md)).
 
 `cargo xtask docs-check`, which `cargo test --workspace` also runs, compares
@@ -214,5 +220,5 @@ workflow builds `fuzz`, and CI does not build `research`.
 - [0003: Map GGUF files with memmap2, and keep blocks align-1](decisions/0003-mmap-and-align-1-blocks.md)
 - [0004: Confine mmap to mapfile, and make open a safe function](decisions/0004-mapfile-and-safe-open.md)
 - [0005: Load weights into owned memory, with the mapping as an option](decisions/0005-owned-weight-storage.md)
-- [0006: Fix the summation order of Q8_0 products](decisions/0006-q8-0-summation-order.md) (decided, not built)
+- [0006: Fix the summation order of Q8_0 products](decisions/0006-q8-0-summation-order.md) (built for the scalar kernels)
 - [0007: Read a header without mapping it, within limits](decisions/0007-bounded-header-inspection.md)

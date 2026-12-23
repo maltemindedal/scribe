@@ -1,6 +1,7 @@
 # 0006: Fix the summation order of Q8_0 products
 
-- **Status:** Accepted, not built. Rule 1 is final for NEON. It is not final
+- **Status:** Accepted. The scalar kernels follow it since #24, and no others
+  exist yet. Rule 1 is final for NEON. It is not final
   for AVX2, where its cost has not been measured.
 - **Source:** [issue #100](https://github.com/maltemindedal/scribe/issues/100).
   The maintainer decided this on 2026-12-22.
@@ -198,8 +199,9 @@ thread test.
 
 ## Consequences
 
-- Nothing changes until #24. No crate computes a matrix product with Q8_0
-  weights yet.
+- The scalar kernels of #24 are the first with this order. The NaN, infinite,
+  tiny and huge inputs that this record left open are decided in
+  [numerics](../../numerics.md#q8_0-rules).
 - A kernel test needs no tolerance. A SIMD kernel is right when its bits equal
   the scalar kernel's.
 - A kernel cannot keep partial sums of one row to hide the latency of the

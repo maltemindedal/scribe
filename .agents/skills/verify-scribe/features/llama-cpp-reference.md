@@ -4,7 +4,7 @@ A contributor builds llama.cpp at the pinned commit and writes activation and lo
 
 ## Sub-features
 
-- `ref-build` builds llama.cpp at `tools/llama.cpp/PIN`, CPU only, with the x86-64 ISA pinned to AVX2 (no AVX-512, no AMX). `BUILD_INFO` records the commit, the cmake flags, the llama.cpp args (`-nr`) and llama.cpp's `system_info` line.
+- `ref-build` builds llama.cpp at `tools/llama.cpp/PIN`, CPU only, with the x86-64 ISA pinned to AVX2 (no AVX-512, no AMX). `BUILD_INFO` records the commit, the cmake flags, the llama.cpp args (`-nr -ctk f32 -ctv f32 -fa off`) and llama.cpp's `system_info` line.
 - `ref-dump` writes `index.tsv`, `*.f32` and `logits.f32` for stories15M-q8_0 and Qwen3-0.6B-Q8_0 at 1, 17 and 128 tokens.
 - `ref-kld-llama` records llama-perplexity's own `--kl-divergence` result in `kld/self.log`; it must be within 1e-5 of 0 (noise around 0, not exactly 0).
 - `ref-determinism` reruns the Qwen3 17-token dump with all threads and gets the same `SHA256SUMS`.

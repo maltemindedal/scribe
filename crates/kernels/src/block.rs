@@ -139,9 +139,10 @@ unsafe impl Block for BlockQ5_1 {
     const ID: u32 = 7;
 }
 
-/// Q8_0. 34 bytes, 32 weights.
+/// Q8_0. 34 bytes, 32 weights. Also the format of a quantised activation. The
+/// default block stands for zeros.
 #[repr(C)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct BlockQ8_0 {
     pub d: [u8; 2],
     pub qs: [i8; 32],

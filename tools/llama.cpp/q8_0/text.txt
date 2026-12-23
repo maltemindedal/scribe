@@ -1,0 +1,25 @@
+The bakery on Mill Street opens at six, but Ines is there by three. She weighs the flour first:
+12 kg of wheat, 4.5 kg of rye and 300 g of salt. Then she wakes the starter, which has lived in the
+same blue bucket since 2009, and writes its temperature on the wall.
+
+"Twenty-three degrees," she says. "Too warm. We will use colder water today."
+
+Her nephew nods and turns the tap. He is new, and he still believes that bread is a recipe. Ines
+thinks it is a conversation: the dough answers slowly, and you have to wait for what it tells you.
+If the kitchen is cold, the first rise takes four hours; if it is hot, it takes two, and the crust
+suffers for it.
+
+The rule on the wall reads:
+
+    water = target * 3 - (flour + room + friction)
+
+With a target of 24, flour at 20, a room at 22 and friction of 6, that gives 72 - 48 = 24. He
+checks the sum twice, because yesterday he forgot the friction and the loaves came out flat.
+
+By half past five the first trays are in the oven. The windows turn white with steam, a bus stops
+outside, and someone knocks on the glass before the sign is turned. Ines laughs, wipes her hands
+and opens the door. "You are early," she tells the postman. "The bread is not."
+
+He waits anyway. He always does. On rainy days he reads the headlines aloud, and on clear ones he
+talks about his garden: beans, onions, and a pear tree that has never given a single pear. Ines
+hands him the smallest loaf, still too hot to hold, and says that some things only need more time.

@@ -174,7 +174,7 @@ Tensors: 5 (dims in ggml order, offsets from the tensor data offset)
 
 Types: 3 (88 bytes of tensor data)
   type  tensors  bytes   share  recognized  view  kernel
-  q8_0        1     68  77.27%  yes         yes   decoded
+  q8_0        1     68  77.27%  yes         yes   full
   f32         3     16  18.18%  yes         yes   full
   f16         1      4   4.55%  yes         yes   decoded
 "#;
@@ -210,7 +210,7 @@ const JSON: &str = r#"{
   ],
   "tensor_bytes": "88",
   "types": [
-    {"type": "q8_0", "tensors": 1, "bytes": "68", "percent": 77.27, "recognized": true, "view": true, "kernel": "decoded"},
+    {"type": "q8_0", "tensors": 1, "bytes": "68", "percent": 77.27, "recognized": true, "view": true, "kernel": "full"},
     {"type": "f32", "tensors": 3, "bytes": "16", "percent": 18.18, "recognized": true, "view": true, "kernel": "full"},
     {"type": "f16", "tensors": 1, "bytes": "4", "percent": 4.55, "recognized": true, "view": true, "kernel": "decoded"}
   ]
@@ -495,7 +495,7 @@ fn types_are_sorted_by_bytes_and_ties_keep_file_order() {
         .tensor("c", T_Q8_0, &[32], 34);
     let out = stdout(info(&[], &scratch.file(&file.bytes())));
     let rows = "
-  q8_0        1     34  80.95%  yes         yes   decoded
+  q8_0        1     34  80.95%  yes         yes   full
   f16         1      4   9.52%  yes         yes   decoded
   f32         1      4   9.52%  yes         yes   full
 ";
@@ -536,8 +536,8 @@ fn every_ggml_type_is_described() {
         names.sort_unstable();
         names
     };
-    assert_eq!(find("yes", "full"), ["f32"]);
-    assert_eq!(find("yes", "decoded"), ["bf16", "f16", "q8_0"]);
+    assert_eq!(find("yes", "full"), ["f32", "q8_0"]);
+    assert_eq!(find("yes", "decoded"), ["bf16", "f16"]);
     let loads = [
         "f64", "i16", "i32", "i64", "i8", "q2_K", "q3_K", "q4_0", "q4_1", "q4_K", "q5_0", "q5_1",
         "q5_K", "q6_K", "q8_K",

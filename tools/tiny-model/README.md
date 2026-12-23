@@ -78,8 +78,7 @@ A change to `tiny_model.rs` changes the SHA-256, and `generator.rs` fails until
 the reference is regenerated. Write the model again, run
 `tools/llama.cpp/run.sh scribe-tiny-f32`, then for 1 and 17 copy
 `l_out-*.f32`, `result_norm.f32`, `logits.f32` and `tokens.txt` into
-`<new reference>/<len>/`, with the matching lines of `index.tsv` and `BUILD_INFO`
-without its `bin=` line, which is a local path. In each directory run
+`<new reference>/<len>/`, with `BUILD_INFO` and the matching lines of `index.tsv`. In each directory run
 `sha256sum -- *.f32 BUILD_INFO index.tsv tokens.txt > SHA256SUMS`.
 
 `tiny-llama-f32` version 1 names the old model and the old results, so it then

@@ -2,7 +2,7 @@
 
 The precision each value has in the forward pass, and what the scalar
 operations in [`kernels::scalar`](../crates/kernels/src/scalar.rs) promise
-about their results. The rules for Q8_0 are decided, but not built.
+about their results.
 
 ## Precision policy
 
@@ -10,7 +10,8 @@ about their results. The rules for Q8_0 are decided, but not built.
 |---|---|
 | Activations, norms, softmax, logits | `f32` |
 | Accumulators | `f32`, except the sum of squares in RMSNorm |
-| Weights | Quantised blocks. Today the forward pass decodes every weight to `f32` while loading. That is exact for F16, BF16 and Q8_0: the product of an 8-bit integer and an F16 scale fits in an `f32`. |
+| Weights | Q8_0 matrices stay in their blocks. F16 and BF16 matrices are decoded to `f32` while loading, which is exact. |
+| Activations in a Q8_0 matrix product | Q8_0, quantised once for all the matrices they are applied to: Q, K and V share one, and so do gate and up. |
 | KV cache | `f32` during bring-up. It is not built yet ([roadmap](https://github.com/maltemindedal/scribe/issues/1)). |
 
 `f64` appears in three places:
@@ -36,8 +37,9 @@ workspace uses them.
 
 ## Q8_0 rules
 
-These rules are decided, not built. No crate computes a matrix product with
-Q8_0 weights yet.
+The scalar kernels `quantize_row_q8_0`, `vec_dot_q8_0_q8_0` and `matvec_q8_0`
+follow rule 1. There are no SIMD kernels or threads yet, so the parts about them
+are decided, not built.
 [ADR 0006](architecture/decisions/0006-q8-0-summation-order.md) has the
 reasons, the measured cost and the test plan.
 
@@ -82,14 +84,25 @@ q    = v * id, rounded to an integer with ties to even, clamped to [-127, 127]
 `id` comes from the `f32` value of `d`. The block then stores `d` through
 [`f32_to_f16`](#16-bit-floats).
 
-This is ggml's recipe with two changes: ggml's scalar quantiser rounds ties
-away from zero, and ggml does not clamp. The rule is `v * id`, not `v / d`,
-because the two can round to different integers.
+This is the recipe of ggml's scalar and NEON quantisers with two changes: the
+scalar one rounds ties away from zero, and neither clamps. The rule is `v * id`,
+not `v / d`, because the two can round to different integers. ggml's AVX2
+quantiser takes `id` as `127 / amax`, which can also give other integers.
 
-Three inputs are not decided: NaN or infinity, an `amax` so small that `1 / d`
-overflows, and an `amax` from about 8.3e6 up, where `d` becomes infinity as
-`f16`. [#24](https://github.com/maltemindedal/scribe/issues/24) has to define
-them, and the SIMD quantisers have to match.
+Some blocks have no usable `f16` scale. Every quantiser has to treat them like
+this:
+
+| Block | Result | ggml, scalar and NEON |
+|---|---|---|
+| All zeros, or `d` rounds to 0 as `f16` (`amax` up to about 3.8e-6) | `d = 0` and every `q = 0` | Keeps the integers with `d = 0`. The products are the same. |
+| `d` rounds to infinity as `f16` (`amax` from about 8.3e6) | `d = NaN` and every `q = 0` | Stores `d = inf`. The products are infinite or NaN. |
+| Any value is infinite | `d = NaN` and every `q = 0` | Stores `d = inf` with every `q = 0`, or NaN. The products are NaN. |
+| Any value is NaN | `d = NaN` and every `q = 0` | The NEON quantiser stores a NaN scale. The scalar one can miss the NaN. |
+
+So an activation that Q8_0 cannot hold makes every product of its position NaN.
+From there NaN spreads to the logits of that position. If a later attention reads
+it, it also spreads to every later position. There is no error, and no number that
+looks valid. The first row covers every block in which `1 / d` would overflow.
 
 ### 2. Rows are split in multiples of four
 
@@ -117,8 +130,9 @@ kernel at every thread count. Tests include 3, 5, 6 and 7 threads.
 The last row needs bounds because rule 1 does not cover the `f32` operations.
 A SIMD `expf` or norm may differ from the scalar one in the last bits, and the
 quantiser can turn that into a whole step. The bounds come from a versioned
-[acceptance profile](../tools/llama.cpp/README.md#accepting). There is no Q8_0
-profile yet.
+[acceptance profile](../tools/llama.cpp/README.md#accepting). For scalar against
+llama.cpp, see [Q8_0 against llama.cpp](../tools/llama.cpp/README.md#q8_0-against-llamacpp).
+There is no profile for scalar against SIMD yet.
 
 ### 4. The 1e-5 bound is for `f32` activations
 
@@ -181,6 +195,7 @@ depend on the target.
 | `softmax` | no elements | no elements |
 | `softmax` | any element is NaN or `+inf` | NaN for every element |
 | `silu` | `-inf` | NaN, as in ggml |
+| `quantize_row_q8_0` | a block with NaN, an infinity or an element above about 8.3e6 in magnitude | NaN in every product with that block |
 | `rms_norm` | an element above about 1.8e19 in magnitude | 0 for every finite element, as in ggml: its `f32` square is `inf` |
 
 NaN in the input of any other operation reaches every output that depends on
@@ -193,3 +208,8 @@ The unit tests in `scalar.rs` compare each `f32` operation with a direct `f64`
 version on lengths 1, 7, 31, 33, 127, 128, 129 and 1000. The bound is a
 relative error of 1e-6. For sums it is relative to the sum of the magnitudes,
 because terms that cancel make the result itself arbitrarily small.
+
+The unit tests in [`q8_0.rs`](../crates/kernels/src/q8_0.rs) check the bits of the
+Q8_0 kernels against rule 1, and the product against an `f64` product of the
+decoded blocks. In `model`, they check that each matrix gets its own activation
+and that an activation is quantised once.
