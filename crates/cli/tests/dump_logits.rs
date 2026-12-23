@@ -133,6 +133,7 @@ fn a_qwen3_dump_has_the_tensors_of_the_hugging_face_dumps() {
     let run = evidence::read(scratch.dump()).unwrap();
     assert_eq!(run.ids, [11, 48, 85]);
     assert_eq!(run.info["architecture"], "qwen3");
+    assert_eq!(run.info["mode"], "scalar-f32");
     let file = std::fs::read(scratch.0.join("model.gguf")).unwrap();
     assert_eq!(run.info["model_sha256"], bench::sha256::of(&file));
 

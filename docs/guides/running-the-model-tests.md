@@ -4,7 +4,7 @@ Some tests check Scribe against real model files. They are marked
 `#[ignore]`, so `cargo test --workspace` skips them. This guide shows how to
 fetch the models they need and run them.
 
-Today there are 14 such tests:
+Today there are 16 such tests:
 
 - `parses_qwen3_0_6b_q8_0` in
   [`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs) parses
@@ -58,10 +58,11 @@ Today there are 14 such tests:
 - `dump_logits_runs_the_pinned_qwen3_q8_0_file` in
   [`crates/cli/tests/qwen3.rs`](../../crates/cli/tests/qwen3.rs) runs
   `scribe dump-logits` on Qwen3-0.6B-Q8_0 at 17 positions. It checks the top
-  token of every position after the first, the name and shape of all 479
-  tensors, and that an id outside the vocabulary is refused before anything is
-  written. It needs about 3 GB of memory, and an optimised build, because a
-  debug build takes minutes to hash the model.
+  token of every position against llama.cpp on the same file, the name and shape
+  of all 479 tensors, and that an id outside the vocabulary is refused before
+  anything is written. At position 9 llama.cpp's top two tokens are nearly tied,
+  and either passes. It needs about 1.3 GB of memory, and an optimised build,
+  because a debug build takes minutes to hash the model.
 - `qwen3_agrees_with_transformers_at_every_layer` in the same file runs the F32
   file of Qwen3-0.6B at 1, 17, 128 and 1,000 positions and accepts the result
   against Hugging Face with the profile `qwen3-0.6b-f32`.
@@ -69,6 +70,13 @@ Today there are 14 such tests:
   greedy tokens with the committed ones of Hugging Face. These two need files
   that [`cargo xtask reference`](../../tools/reference/README.md) writes, so CI
   skips both. [Section 3](#3-compare-qwen3-with-hugging-face) runs them.
+- `qwen3_q8_0_agrees_with_llama_cpp` in the same file accepts 256 positions of
+  Qwen3-0.6B-Q8_0 against llama.cpp on the same GGUF file.
+- `qwen3_q8_0_continues_a_prompt_as_llama_cpp_does` in the same file compares 32
+  greedy tokens with the committed ones of llama.cpp. Both hold for one
+  platform, so CI skips them. The
+  [llama.cpp README](../../tools/llama.cpp/README.md#q8_0-against-llamacpp) shows how
+  to run them, and what to do on another platform.
 - `vocabularies_match_the_llama_cpp_goldens` in
   [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)
   loads the vocabularies of Qwen3-0.6B and SmolLM2-135M and compares them with

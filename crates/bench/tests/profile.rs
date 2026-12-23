@@ -107,7 +107,7 @@ fn a_valid_profile_parses() {
     let b = p.bounds;
     assert_eq!((b.nmse, b.max_abs, b.max_kld), (1e-9, 1e-4, 1e-8));
     assert_eq!((b.mean_kld, b.min_same_top), (1e-10, 100.0));
-    // Format 1 excuses no other top token.
+    // Without the bound, no other top token is excused.
     assert_eq!(b.near_tie, None);
 }
 
@@ -187,12 +187,17 @@ fn a_tensor_has_a_width_and_in_format_2_perhaps_heads() {
     );
 }
 
+/// The bound is optional for llama.cpp, and checked like the others.
 #[test]
-fn format_1_has_no_near_tie_bound() {
-    refused(
-        &format!("{VALID}bound.near_tie = 1e-2\n"),
-        "`bound.near_tie` needs format 2",
-    );
+fn a_format_1_profile_may_have_a_near_tie_bound() {
+    let p = Profile::parse(&format!("{VALID}bound.near_tie = 0.4\n")).unwrap();
+    assert_eq!(p.bounds.near_tie, Some(0.4));
+    for value in ["nan", "inf", "-1", "x"] {
+        refused(
+            &format!("{VALID}bound.near_tie = {value}\n"),
+            &format!("`bound.near_tie` needs a finite number that is at least 0, not `{value}`"),
+        );
+    }
 }
 
 #[test]
@@ -362,6 +367,11 @@ fn published_profiles_do_not_change() {
             "qwen3-0.6b-f32",
             1,
             "f3384f438ce2f54d15d84716696f54a6e5f732570dc58f1d667606d35519a31a",
+        ),
+        (
+            "qwen3-0.6b-q8_0",
+            1,
+            "cd9b6a7df35e84cf8a02feed4d5fd98fb514922e8a38b8d4967e88c3c12cba11",
         ),
     ];
     assert_eq!(profile::PUBLISHED.len(), pinned.len());

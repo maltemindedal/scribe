@@ -1,6 +1,6 @@
-//! Block layouts for ggml tensors, and scalar `f32` operations and
-//! dequantisers ([`scalar`]). Quantised and SIMD dot products, and the thread
-//! pool, are not built yet.
+//! Block layouts for ggml tensors, and scalar operations in `f32` and Q8_0 and
+//! dequantisers ([`scalar`]). SIMD kernels, other quantised products and the
+//! thread pool are not built yet.
 //!
 //! This crate is allowed to use `unsafe`. `mapfile` is the other crate.
 //! [`cast_blocks`] is the only `unsafe` operation here.
@@ -9,6 +9,7 @@ mod block;
 mod dequantize;
 mod expf;
 mod float16;
+mod q8_0;
 pub mod scalar;
 
 pub use block::{

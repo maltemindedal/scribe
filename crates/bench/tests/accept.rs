@@ -600,7 +600,7 @@ fn another_top_token_is_excused_only_when_the_reference_nearly_ties_it() {
     assert!(text.contains(want), "{text}");
     assert!(text.contains(" same_top=66.67%\n"), "{text}");
 
-    // Past the bound, and in format 1, which has none.
+    // Past the bound, and in a profile that has none.
     for near_tie in [Some(1e-3), None] {
         let failure = pair.accept_near_tie(near_tie).failure.unwrap();
         assert_eq!(
@@ -659,7 +659,7 @@ fn a_bound_of_0_excuses_nothing() {
 }
 
 #[test]
-fn a_format_1_report_says_nothing_about_margins() {
+fn a_report_without_a_near_tie_bound_says_nothing_about_margins() {
     let text = Pair::new().accept(STRICT).to_string();
     assert!(!text.contains("margin"), "{text}");
 }

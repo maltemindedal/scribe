@@ -85,7 +85,7 @@ Three columns say how far Scribe supports a type:
 |---|---|
 | `recognized` | The parser knows the type's size and layout. This is always `yes`, because the parser rejects a file with any other type. |
 | `view` | `yes` if a Scribe load hands out tensors of this type. It does for every type except `iq*`, `tq*`, `q8_1`, `q1_0`, `q2_0`, `mxfp4` and `nvfp4` ([ADR 0003](../architecture/decisions/0003-mmap-and-align-1-blocks.md)). |
-| `kernel` | How the forward pass uses weights of the type. `full`: directly, today only `f32`. `decoded`: `model` turns them into `f32` while loading, today `f16`, `bf16` and `q8_0`. `none`: `model` does not run them. A type with `none` can still have a scalar dequantiser in `kernels`. |
+| `kernel` | How the forward pass uses weights of the type. `full`: directly, today `f32` and `q8_0`. `decoded`: `model` turns them into `f32` while loading, today `f16` and `bf16`. `none`: `model` does not run them. A type with `none` can still have a scalar dequantiser in `kernels`. |
 
 ### Escaping
 
@@ -158,7 +158,7 @@ numerics, for example with the
 
 | Argument | Meaning |
 |---|---|
-| `<MODEL>` | A GGUF file of the `llama` or `qwen3` architecture. Its matrices can be F32, F16, BF16 or Q8_0, and are decoded to `f32` while loading. Its norms have to be F32. Without `output.weight`, the output uses the token embedding. |
+| `<MODEL>` | A GGUF file of the `llama` or `qwen3` architecture. Its matrices can be F32, F16, BF16 or Q8_0. F16 and BF16 are decoded to `f32` while loading, and [Q8_0 runs as it is](../numerics.md#q8_0-rules). Its norms have to be F32. Without `output.weight`, the output uses the token embedding. |
 | `--ids <IDS>` | Token ids separated by commas or whitespace, such as `1,2,3`. |
 | `--all-positions` | Print a line for every position, and not only for the last. |
 | `--dump-dir <DIR>` | Output directory, created if needed. Files with the same names are overwritten. It gets every position, with or without `--all-positions`. |
@@ -188,13 +188,16 @@ last one. An interrupted run leaves no index, so `compare` cannot read half a du
 Three more files record the run, for [`accept`](../../tools/llama.cpp/README.md#accepting):
 `tokens.txt` with the ids, `BUILD_INFO` with the compiler, target, instruction
 set, threads, architecture, numerical mode and the SHA-256 of `<MODEL>`, and
-`SHA256SUMS` for all the other files.
+`SHA256SUMS` for all the other files. The mode is `scalar-q8_0` if the pass
+applies any Q8_0 matrix, and `scalar-f32` if not.
 
 It reads the whole model into memory, so changing the file afterwards does not
 affect the run, and `BUILD_INFO` has the hash of the bytes that were used.
 There is no KV cache, and the logits of all positions are in memory together. The
 F32 file of Qwen3-0.6B at 1,000 positions took a minute and 4.6 GB in a release
-build on an arm64 Mac.
+build on an arm64 Mac. The Q8_0 file at 17 positions took 1.9 s and 1.3 GB, twice
+the size of the file. An activation that is NaN, infinite or too large for Q8_0
+gives [NaN logits](../numerics.md#q8_0-rules), which are printed as such.
 
 Errors go to stderr as `error: <message>` with exit code 1. The model and the
 ids are checked before anything is written. The command rejects:

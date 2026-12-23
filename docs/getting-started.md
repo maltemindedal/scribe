@@ -67,7 +67,7 @@ cargo test --workspace
 ```
 
 Every `test result:` line reports `ok`. Most crates have no tests yet; the
-GGUF parser's tests do the work. 14 tests are reported as ignored. Cargo
+GGUF parser's tests do the work. 16 tests are reported as ignored. Cargo
 may print them in a different order:
 
 ```text
@@ -83,6 +83,8 @@ test info_matches_the_ci_models ... ignored, needs the CI models under models/ o
 test dump_logits_runs_the_pinned_qwen3_q8_0_file ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf, and an optimised build
 test qwen3_agrees_with_transformers_at_every_layer ... ignored, needs models/Qwen3-0.6B-F32.gguf and its dumps (cargo xtask reference), and --release
 test qwen3_continues_a_prompt_as_transformers_does ... ignored, needs models/Qwen3-0.6B-F32.gguf (cargo xtask reference), and --release
+test qwen3_q8_0_agrees_with_llama_cpp ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf and its llama.cpp dump (tools/llama.cpp/README.md), and --release
+test qwen3_q8_0_continues_a_prompt_as_llama_cpp_does ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf, and --release. Per platform: made on arm64 macOS
 test vocabularies_match_the_llama_cpp_goldens ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy ... ignored, needs models/reference/llama.cpp dumps (tools/llama.cpp/run.sh)
 ```

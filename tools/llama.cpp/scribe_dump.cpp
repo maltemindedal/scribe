@@ -3,12 +3,17 @@
 //
 // Usage:
 //   scribe-dump --tokens ids.txt --out DIR [--filter REGEX] -m model.gguf [llama.cpp args]
+//   scribe-dump --tokens ids.txt --greedy N -m model.gguf [llama.cpp args]
 //
 // ids.txt holds whitespace-separated token ids. Every position is an output,
 // so DIR/logits.f32 has n_vocab x n_tokens values. Tensors whose name matches
 // REGEX (default: the names the Scribe comparator knows) are written as
 // DIR/<name>.f32, in ggml element order (ne0 fastest), converted to f32.
 // DIR/index.tsv lists one tensor per line: name, ggml type, ne0,ne1,ne2,ne3, file.
+//
+// With --greedy the ids are a prompt. It prints N lines `<token> <margin> <runner-up>`:
+// the token with the largest logit, how far that is above the next one, and that next
+// token. Each step is a full pass over the prompt and the tokens so far, as in Scribe.
 
 #include "arg.h"
 #include "common.h"
@@ -18,6 +23,7 @@
 
 #include <clocale>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -25,6 +31,7 @@
 #include <map>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -122,23 +129,73 @@ std::vector<llama_token> read_ids(const std::string & path) {
     return ids;
 }
 
+// Decode `ids` from an empty cache, with every position as an output if `all`,
+// else only the last one.
+bool decode(llama_context * ctx, const std::vector<llama_token> & ids, bool all) {
+    const int n = (int) ids.size();
+    if (llama_n_ubatch(ctx) < (uint32_t) n) {
+        std::fprintf(stderr, "scribe-dump: n_ubatch %u < %d tokens; the pass would be split\n", llama_n_ubatch(ctx), n);
+        return false;
+    }
+    llama_memory_clear(llama_get_memory(ctx), true);
+    common_batch batch(ctx);
+    for (int i = 0; i < n; i++) {
+        batch.add(ids[i], i, 0, all || i == n - 1);
+    }
+    if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
+        std::fprintf(stderr, "scribe-dump: decode failed\n");
+        return false;
+    }
+    return true;
+}
+
+bool print_greedy(llama_context * ctx, std::vector<llama_token> ids, int steps, int n_vocab) {
+    for (int step = 0; step < steps; step++) {
+        const float * row = decode(ctx, ids, false) ? llama_get_logits_ith(ctx, -1) : nullptr;
+        if (!row) {
+            return false;
+        }
+        int first = 0, second = 1;
+        if (row[second] > row[first]) {
+            std::swap(first, second);
+        }
+        for (int i = 2; i < n_vocab; i++) {
+            if (row[i] > row[first]) {
+                second = first;
+                first = i;
+            } else if (row[i] > row[second]) {
+                second = i;
+            }
+        }
+        std::printf("%d %.6f %d\n", first, (double) row[first] - row[second], second);
+        ids.push_back(first);
+    }
+    return std::fflush(stdout) == 0;
+}
+
 }  // namespace
 
 int main(int argc, char ** argv) {
     std::setlocale(LC_NUMERIC, "C");
 
-    std::string tokens_path, out_dir, filter = DEFAULT_FILTER;
+    std::string tokens_path, out_dir, filter, greedy;
     std::vector<char *> rest = {argv[0]};
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
-        if ((a == "--tokens" || a == "--out" || a == "--filter") && i + 1 < argc) {
-            (a == "--tokens" ? tokens_path : a == "--out" ? out_dir : filter) = argv[++i];
+        if ((a == "--tokens" || a == "--out" || a == "--filter" || a == "--greedy") && i + 1 < argc) {
+            (a == "--tokens" ? tokens_path : a == "--out" ? out_dir : a == "--filter" ? filter : greedy) = argv[++i];
         } else {
             rest.push_back(argv[i]);
         }
     }
-    if (tokens_path.empty() || out_dir.empty()) {
-        std::fprintf(stderr, "usage: %s --tokens ids.txt --out DIR [--filter REGEX] -m model.gguf [llama.cpp args]\n", argv[0]);
+    // At most four digits, so that it fits and nothing after the number is dropped.
+    const bool number = !greedy.empty() && greedy.size() <= 4 &&
+                        greedy.find_first_not_of("0123456789") == std::string::npos;
+    const int steps = number ? std::stoi(greedy) : 0;
+    if (tokens_path.empty() || (greedy.empty() ? out_dir.empty() : steps < 1 || !out_dir.empty() || !filter.empty())) {
+        std::fprintf(stderr,
+                     "usage: %s --tokens ids.txt (--out DIR [--filter REGEX] | --greedy N) -m model.gguf [llama.cpp args]\nN is 1 to 9999\n",
+                     argv[0]);
         return 2;
     }
 
@@ -161,13 +218,15 @@ int main(int argc, char ** argv) {
     }
     // One ubatch, so every tensor is seen exactly once and covers all positions.
     const int n = (int) ids.size();
-    params.n_ctx = std::max(params.n_ctx, n);
-    params.n_batch = std::max(params.n_batch, n);
-    params.n_ubatch = std::max(params.n_ubatch, n);
+    params.n_ctx = std::max(params.n_ctx, n + steps);
+    params.n_batch = std::max(params.n_batch, n + steps);
+    params.n_ubatch = std::max(params.n_ubatch, n + steps);
     params.warmup = false;
 
     std::error_code ec;
-    std::filesystem::create_directories(out_dir, ec);
+    if (greedy.empty()) {
+        std::filesystem::create_directories(out_dir, ec);
+    }
     if (ec) {
         std::fprintf(stderr, "scribe-dump: cannot create %s: %s\n", out_dir.c_str(), ec.message().c_str());
         return 1;
@@ -177,9 +236,11 @@ int main(int argc, char ** argv) {
 
     dump_state st;
     st.out_dir = out_dir;
-    st.filter = std::regex(filter, std::regex::optimize);
-    params.cb_eval = on_tensor;
-    params.cb_eval_user_data = &st;
+    st.filter = std::regex(filter.empty() ? DEFAULT_FILTER : filter, std::regex::optimize);
+    if (greedy.empty()) {
+        params.cb_eval = on_tensor;
+        params.cb_eval_user_data = &st;
+    }
 
     llama_backend_init();
     auto init = common_init_from_params(params);
@@ -198,16 +259,12 @@ int main(int argc, char ** argv) {
         }
     }
 
-    common_batch batch(ctx);
-    for (int i = 0; i < n; i++) {
-        batch.add(ids[i], i, 0, true);
+    if (!greedy.empty()) {
+        const bool ok = n_vocab > 1 && print_greedy(ctx, ids, steps, n_vocab);
+        llama_backend_free();
+        return ok ? 0 : 1;
     }
-    if (llama_n_ubatch(ctx) < (uint32_t) n) {
-        std::fprintf(stderr, "scribe-dump: n_ubatch %u < %d tokens; the pass would be split\n", llama_n_ubatch(ctx), n);
-        return 1;
-    }
-    if (llama_process(ctx, LLAMA_PROCESS_TYPE_DECODE, batch.get()) != 0) {
-        std::fprintf(stderr, "scribe-dump: decode failed\n");
+    if (!decode(ctx, ids, true)) {
         return 1;
     }
 

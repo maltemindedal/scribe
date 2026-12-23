@@ -4,34 +4,35 @@ use gguf::{GgmlType, Gguf};
 use kernels::scalar::dequantize_row;
 
 use crate::forward::zeros;
+use crate::matrix::Matrix;
 use crate::{Architecture, Error, ModelConfig, Result};
 
-/// A loaded model. It owns decoded copies of the weights, so it does not
-/// borrow the file.
+/// A loaded model. It owns copies of the weights, so it does not borrow the
+/// file.
 #[derive(Debug)]
 pub struct Model {
     pub(crate) config: ModelConfig,
     /// One row of `n_embd` per token.
-    pub(crate) token_embd: Vec<f32>,
+    pub(crate) token_embd: Matrix,
     pub(crate) layers: Vec<Layer>,
     pub(crate) output_norm: Vec<f32>,
     /// `None` for a tied model, which uses `token_embd`.
-    pub(crate) output: Option<Vec<f32>>,
+    pub(crate) output: Option<Matrix>,
 }
 
 #[derive(Debug)]
 pub(crate) struct Layer {
     pub attn_norm: Vec<f32>,
-    pub attn_q: Vec<f32>,
-    pub attn_k: Vec<f32>,
-    pub attn_v: Vec<f32>,
-    pub attn_output: Vec<f32>,
+    pub attn_q: Matrix,
+    pub attn_k: Matrix,
+    pub attn_v: Matrix,
+    pub attn_output: Matrix,
     /// Qwen3 normalises the heads of Q and K.
     pub qk_norm: Option<QkNorm>,
     pub ffn_norm: Vec<f32>,
-    pub ffn_gate: Vec<f32>,
-    pub ffn_up: Vec<f32>,
-    pub ffn_down: Vec<f32>,
+    pub ffn_gate: Matrix,
+    pub ffn_up: Matrix,
+    pub ffn_down: Matrix,
 }
 
 /// One weight for every head of Q and one for every head of K, each `head_dim` long.
@@ -41,7 +42,7 @@ pub(crate) struct QkNorm {
     pub k: Vec<f32>,
 }
 
-/// The types that become `f32` while loading.
+/// The types a tensor can have. The norms are always F32.
 const TYPES: [GgmlType; 4] = [GgmlType::F32, GgmlType::F16, GgmlType::Bf16, GgmlType::Q8_0];
 
 /// Rejects a valid model that the forward pass would compute wrongly.
@@ -64,12 +65,16 @@ fn check_runnable(config: &ModelConfig, gguf: &Gguf) -> Result<()> {
     Ok(())
 }
 
+fn is_q8_0(matrix: &Matrix) -> bool {
+    matches!(matrix, Matrix::Q8_0(_))
+}
+
 impl Model {
     /// Loads a model from the bytes of a GGUF file. The whole header is
     /// checked before the first weight is copied.
     ///
-    /// F16, BF16 and Q8_0 weights are decoded, so a model takes 4 bytes per
-    /// weight whatever its file has.
+    /// Q8_0 matrices keep their blocks and take what they take in the file. F16
+    /// and BF16 are decoded, so they take 4 bytes per weight.
     pub fn load(data: &[u8]) -> Result<Model> {
         let gguf = Gguf::parse(data)?;
         let config = ModelConfig::from_gguf(&gguf)?;
@@ -93,15 +98,22 @@ impl Model {
             })?;
             Ok(values)
         };
+        let matrix = |name: &str| -> Result<Matrix> {
+            match gguf.tensor(name).map(|info| info.ggml_type) {
+                Some(GgmlType::Q8_0) => Ok(Matrix::Q8_0(gguf.tensor_blocks(name)?.to_vec())),
+                _ => Ok(Matrix::F32(take(name)?)),
+            }
+        };
         let mut layers = Vec::new();
         for i in 0..config.n_layer {
             let take = |part: &str| take(&format!("blk.{i}.{part}.weight"));
+            let matrix = |part: &str| matrix(&format!("blk.{i}.{part}.weight"));
             layers.push(Layer {
                 attn_norm: take("attn_norm")?,
-                attn_q: take("attn_q")?,
-                attn_k: take("attn_k")?,
-                attn_v: take("attn_v")?,
-                attn_output: take("attn_output")?,
+                attn_q: matrix("attn_q")?,
+                attn_k: matrix("attn_k")?,
+                attn_v: matrix("attn_v")?,
+                attn_output: matrix("attn_output")?,
                 qk_norm: match config.has_qk_norm {
                     true => Some(QkNorm {
                         q: take("attn_q_norm")?,
@@ -110,21 +122,33 @@ impl Model {
                     false => None,
                 },
                 ffn_norm: take("ffn_norm")?,
-                ffn_gate: take("ffn_gate")?,
-                ffn_up: take("ffn_up")?,
-                ffn_down: take("ffn_down")?,
+                ffn_gate: matrix("ffn_gate")?,
+                ffn_up: matrix("ffn_up")?,
+                ffn_down: matrix("ffn_down")?,
             });
         }
         Ok(Model {
-            token_embd: take("token_embd.weight")?,
+            token_embd: matrix("token_embd.weight")?,
             layers,
             output_norm: take("output_norm.weight")?,
             output: match config.tied_output {
                 true => None,
-                false => Some(take("output.weight")?),
+                false => Some(matrix("output.weight")?),
             },
             config,
         })
+    }
+
+    /// Whether the pass applies a Q8_0 matrix. Looking up rows of a Q8_0
+    /// embedding does not count, because it gives the same `f32` values.
+    pub fn runs_q8_0(&self) -> bool {
+        let layer = |l: &Layer| {
+            let attention = [&l.attn_q, &l.attn_k, &l.attn_v, &l.attn_output];
+            let feed_forward = [&l.ffn_gate, &l.ffn_up, &l.ffn_down];
+            attention.into_iter().chain(feed_forward).any(is_q8_0)
+        };
+        let output = self.output.as_ref().unwrap_or(&self.token_embd);
+        is_q8_0(output) || self.layers.iter().any(layer)
     }
 
     pub fn config(&self) -> &ModelConfig {

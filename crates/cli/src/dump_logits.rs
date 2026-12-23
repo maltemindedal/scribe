@@ -138,9 +138,12 @@ fn dump(
         ids,
         model_sha256,
         architecture: model.config().arch.name(),
-        // `Model::forward` has one path: weights decoded to `f32`, scalar
-        // kernels, `f32` K and V, one thread.
-        mode: "scalar-f32",
+        // Scalar kernels, `f32` K and V, one thread. The rest of the name says
+        // whether an activation is quantised.
+        mode: match model.runs_q8_0() {
+            true => "scalar-q8_0",
+            false => "scalar-f32",
+        },
         threads: 1,
     };
     evidence::write(dir, &run)?;

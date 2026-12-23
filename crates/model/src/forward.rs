@@ -1,7 +1,9 @@
-//! The `f32` forward pass: full recompute, one thread, no KV cache.
+//! The scalar forward pass: full recompute, one thread, no KV cache. Between the
+//! matrix products everything is `f32`.
 
-use kernels::scalar::{dot, matvec, rms_norm, rope, rope_freqs, silu, softmax};
+use kernels::scalar::{dot, rms_norm, rope, rope_freqs, silu, softmax};
 
+use crate::matrix::Input;
 use crate::weights::Layer;
 use crate::{Error, Model, ModelConfig, Result};
 
@@ -69,9 +71,9 @@ impl Model {
         self.check_ids(ids)?;
         let c = &self.config;
         let n = ids.len();
-        let mut x = Vec::new();
-        for &id in ids {
-            x.extend_from_slice(&self.token_embd[id as usize * c.n_embd..][..c.n_embd]);
+        let mut x = zeros(n * c.n_embd);
+        for (&id, out) in ids.iter().zip(x.chunks_exact_mut(c.n_embd)) {
+            self.token_embd.row(id as usize, out);
         }
 
         let mut freqs = zeros(c.head_dim / 2);
@@ -104,7 +106,7 @@ impl Model {
         let x = self.norm_rows(&x, &self.output_norm);
         end("result_norm", c.n_embd, &x);
         let output = self.output.as_ref().unwrap_or(&self.token_embd);
-        let logits = matvec_rows(output, &x, c.n_embd, c.n_vocab);
+        let logits = output.apply(&Input::new(&x, c.n_embd), c.n_vocab);
         end("result_output", c.n_vocab, &logits);
         Ok(logits)
     }
@@ -123,8 +125,9 @@ impl Model {
 
         let x = self.norm_rows(x, &layer.attn_norm);
         trace("attn_norm", [c.n_embd, n, 1], &x);
-        let mut q = matvec_rows(&layer.attn_q, &x, c.n_embd, q_dim);
-        let mut k = matvec_rows(&layer.attn_k, &x, c.n_embd, kv_dim);
+        let x = Input::new(&x, c.n_embd);
+        let mut q = layer.attn_q.apply(&x, q_dim);
+        let mut k = layer.attn_k.apply(&x, kv_dim);
         if let Some(norm) = &layer.qk_norm {
             // One weight of a head's width, shared by the heads. Before RoPE.
             trace("Qcur_proj", [d, c.n_head, n], &q);
@@ -134,7 +137,7 @@ impl Model {
             k = self.norm_rows(&k, &norm.k);
             trace("Kcur_normed", [d, c.n_head_kv, n], &k);
         }
-        let v = matvec_rows(&layer.attn_v, &x, c.n_embd, kv_dim);
+        let v = layer.attn_v.apply(&x, kv_dim);
         for (rows, width) in [(&mut q, q_dim), (&mut k, kv_dim)] {
             for (position, row) in rows.chunks_exact_mut(width).enumerate() {
                 for head in row.chunks_exact_mut(d) {
@@ -167,7 +170,9 @@ impl Model {
             }
         }
         trace("kqv_out", [q_dim, n, 1], &mixed);
-        let out = matvec_rows(&layer.attn_output, &mixed, q_dim, c.n_embd);
+        let out = layer
+            .attn_output
+            .apply(&Input::new(&mixed, q_dim), c.n_embd);
         trace("attn_out", [c.n_embd, n, 1], &out);
         out
     }
@@ -182,15 +187,16 @@ impl Model {
         let n = x.len() / c.n_embd;
         let x = self.norm_rows(x, &layer.ffn_norm);
         trace("ffn_norm", [c.n_embd, n, 1], &x);
-        let up = matvec_rows(&layer.ffn_up, &x, c.n_embd, c.n_ff);
+        let x = Input::new(&x, c.n_embd);
+        let up = layer.ffn_up.apply(&x, c.n_ff);
         trace("ffn_up", [c.n_ff, n, 1], &up);
-        let mut hidden = matvec_rows(&layer.ffn_gate, &x, c.n_embd, c.n_ff);
+        let mut hidden = layer.ffn_gate.apply(&x, c.n_ff);
         trace("ffn_gate", [c.n_ff, n, 1], &hidden);
         for (gate, up) in hidden.iter_mut().zip(&up) {
             *gate = silu(*gate) * up;
         }
         trace("ffn_swiglu", [c.n_ff, n, 1], &hidden);
-        let out = matvec_rows(&layer.ffn_down, &hidden, c.n_ff, c.n_embd);
+        let out = layer.ffn_down.apply(&Input::new(&hidden, c.n_ff), c.n_embd);
         trace("ffn_out", [c.n_embd, n, 1], &out);
         out
     }
@@ -212,17 +218,8 @@ impl Model {
     clippy::disallowed_methods,
     reason = "the tokens and tensors are in memory, and check_tensors ties each width to a tensor"
 )]
-pub(crate) fn zeros(len: usize) -> Vec<f32> {
-    vec![0.0; len]
-}
-
-/// Applies `w` to each row of `n_in` elements in `x`.
-fn matvec_rows(w: &[f32], x: &[f32], n_in: usize, n_out: usize) -> Vec<f32> {
-    let mut out = zeros(x.len() / n_in * n_out);
-    for (x, out) in x.chunks_exact(n_in).zip(out.chunks_exact_mut(n_out)) {
-        matvec(w, x, out);
-    }
-    out
+pub(crate) fn zeros<T: Clone + Default>(len: usize) -> Vec<T> {
+    vec![T::default(); len]
 }
 
 fn add(x: &mut [f32], y: &[f32]) {

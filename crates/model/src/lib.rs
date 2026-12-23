@@ -2,7 +2,8 @@
 //!
 //! [`ModelConfig`] describes `llama`, `qwen2` and `qwen3` files and checks
 //! their tensors from the header alone. [`Model::load`] runs that check and
-//! then decodes the weights of a `llama` or `qwen3` file to `f32`.
+//! then copies the weights of a `llama` or `qwen3` file: Q8_0 matrices as they
+//! are, everything else as `f32`.
 //! [`Model::forward`] recomputes the whole sequence and returns the logits of
 //! every position.
 //! Anything in the file that this code does not implement is an error, because
@@ -12,9 +13,12 @@
 mod config;
 mod error;
 mod forward;
+mod matrix;
 mod tensors;
 mod weights;
 
+#[cfg(test)]
+mod q8_0_tests;
 #[cfg(test)]
 mod qwen3_tests;
 #[cfg(test)]

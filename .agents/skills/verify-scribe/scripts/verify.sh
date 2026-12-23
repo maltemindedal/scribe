@@ -109,12 +109,15 @@ QWEN3=dump_logits_runs_the_pinned_qwen3_q8_0_file
 KLD=llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy
 HF_DUMPS=qwen3_agrees_with_transformers_at_every_layer
 HF_GREEDY=qwen3_continues_a_prompt_as_transformers_does
+# These hold for one platform (tools/llama.cpp/README.md).
+Q8_0_DUMPS=qwen3_q8_0_agrees_with_llama_cpp
+Q8_0_GREEDY=qwen3_q8_0_continues_a_prompt_as_llama_cpp_does
 
 build() { run build cargo build --locked --workspace; }
 
 test_ws() {
   run test cargo test --locked --workspace --no-fail-fast || FAILED=1
-  printf '%s\n' "${MODEL_TESTS[@]}" "$MUTATION" "$QWEN3" "$KLD" "$HF_DUMPS" "$HF_GREEDY" | sort > "$ART/expected-ignored"
+  printf '%s\n' "${MODEL_TESTS[@]}" "$MUTATION" "$QWEN3" "$KLD" "$HF_DUMPS" "$HF_GREEDY" "$Q8_0_DUMPS" "$Q8_0_GREEDY" | sort > "$ART/expected-ignored"
   awk '/^test .* \.\.\. ignored/ {print $2}' "$ART/test.stdout" | sort > "$ART/ignored"
   echo "ignored in workspace run:"
   cat "$ART/ignored"
@@ -213,7 +216,8 @@ required() {
 model_test() {
   unset SCRIBE_EAGER_READ
   run model-test cargo test --locked --workspace -- --ignored --show-output \
-    --skip "$KLD" --skip "$HF_DUMPS" --skip "$HF_GREEDY" --skip "$MUTATION" --skip "$QWEN3" --exact || FAILED=1
+    --skip "$KLD" --skip "$HF_DUMPS" --skip "$HF_GREEDY" --skip "$Q8_0_DUMPS" --skip "$Q8_0_GREEDY" \
+    --skip "$MUTATION" --skip "$QWEN3" --exact || FAILED=1
   run model-test-mutation cargo test --locked --no-fail-fast -p gguf -p cli --test conformance --test qwen3 --profile mutation -- --ignored --show-output --exact "$MUTATION" "$QWEN3" || FAILED=1
   local test log rc=0
   for test in "${MODEL_TESTS[@]}" "$MUTATION" "$QWEN3"; do

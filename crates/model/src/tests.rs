@@ -23,7 +23,7 @@ fn load(tiny: &TinyModel) -> Result<Model, Error> {
     Model::load(&tiny.to_gguf())
 }
 
-fn ids(n: usize) -> Vec<u32> {
+pub(crate) fn ids(n: usize) -> Vec<u32> {
     let ids: Vec<u32> = ids_text(n)
         .split_whitespace()
         .map(|id| id.parse().unwrap())
@@ -165,19 +165,30 @@ fn a_norm_that_is_not_f32_is_named() {
     );
 }
 
-/// The file of `tiny` with every matrix encoded as `ty`. The type and the
-/// offset of a tensor follow its name and dimensions, so the header keeps its size.
+/// The file of `tiny` with every matrix encoded as `ty`.
 fn with_matrices(tiny: &TinyModel, ty: GgmlType, encode: impl Fn(&[f32]) -> Vec<u8>) -> Vec<u8> {
+    with_some_matrices(tiny, |_| true, ty, encode)
+}
+
+/// The file of `tiny` with the matrices that `pick` names encoded as `ty`. The
+/// type and the offset of a tensor follow its name and dimensions, so the
+/// header keeps its size.
+pub(crate) fn with_some_matrices(
+    tiny: &TinyModel,
+    pick: impl Fn(&str) -> bool,
+    ty: GgmlType,
+    encode: impl Fn(&[f32]) -> Vec<u8>,
+) -> Vec<u8> {
     let mut out = tiny.to_gguf();
     out.truncate(Gguf::parse(&out).unwrap().tensor_data_offset() as usize);
     let start = out.len();
     for w in &tiny.weights {
-        let (ty, bytes) = match w.dims[..] {
-            [_] => (
+        let (ty, bytes) = match w.dims.len() == 2 && pick(&w.name) {
+            true => (ty, encode(&w.data)),
+            false => (
                 GgmlType::F32,
                 w.data.iter().flat_map(|v| v.to_le_bytes()).collect(),
             ),
-            _ => (ty, encode(&w.data)),
         };
         let mut key = (w.name.len() as u64).to_le_bytes().to_vec();
         key.extend(w.name.as_bytes());
@@ -193,7 +204,7 @@ fn with_matrices(tiny: &TinyModel, ty: GgmlType, encode: impl Fn(&[f32]) -> Vec<
 }
 
 /// A Q8_0 block for each 32 values: the scale as `f16`, then 32 `i8`.
-fn q8_0(values: &[f32]) -> Vec<u8> {
+pub(crate) fn q8_0(values: &[f32]) -> Vec<u8> {
     let blocks = values.as_chunks::<32>().0.iter();
     blocks
         .flat_map(|block| {
@@ -213,7 +224,7 @@ type Encode<'a> = &'a dyn Fn(&[f32]) -> Vec<u8>;
 /// The pass on converted weights has the bits of the pass on an F32 file with
 /// the values they stand for.
 #[test]
-fn f16_bf16_and_q8_0_matrices_run_as_the_values_they_hold() {
+fn f16_and_bf16_matrices_run_as_the_values_they_hold() {
     let tiny = TinyModel::new();
     let f16 = |v: &[f32]| {
         v.iter()
@@ -224,11 +235,7 @@ fn f16_bf16_and_q8_0_matrices_run_as_the_values_they_hold() {
         let upper = v.iter().map(|v| (v.to_bits() >> 16) as u16);
         upper.flat_map(u16::to_le_bytes).collect()
     };
-    let encoders: [(GgmlType, Encode); 3] = [
-        (GgmlType::F16, &f16),
-        (GgmlType::Bf16, &bf16),
-        (GgmlType::Q8_0, &q8_0),
-    ];
+    let encoders: [(GgmlType, Encode); 2] = [(GgmlType::F16, &f16), (GgmlType::Bf16, &bf16)];
     let logits = |file: &[u8]| {
         let logits = Model::load(file)
             .unwrap()
