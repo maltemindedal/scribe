@@ -89,8 +89,9 @@ Today there are 18 such tests:
   [Section 4](#4-compare-the-ways-to-split-a-prompt) runs it.
 - `vocabularies_match_the_llama_cpp_goldens` in
   [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)
-  loads the vocabularies of Qwen3-0.6B and SmolLM2-135M and compares them with
-  the [tokenizer goldens](../tokenizer.md#checking).
+  encodes every text and code point of the
+  [tokenizer goldens](../tokenizer.md#checking) with the vocabularies of
+  Qwen3-0.6B and SmolLM2-135M, compares the ids, and decodes them again.
 - `llama_cpp_logits_have_zero_kld_with_themselves_and_not_with_a_perturbed_copy`
   in [`crates/bench/tests/kld.rs`](../../crates/bench/tests/kld.rs) needs the
   llama.cpp reference dumps for stories15M-q8_0 and Qwen3-0.6B-Q8_0. Write

@@ -39,7 +39,7 @@ run() {
     case "$name" in
       fmt) head -80 "$ART/$name.stdout" ;;
       clippy|build|fixture-build|oracle-build|artifacts|doctor-check|evidence) tail -60 "$ART/$name.stderr" ;;
-      test|cli-card|cli-dump-logits|cli-info|model-test|model-test-mutation)
+      test|cli-card|cli-dump-logits|cli-info|cli-tokenize|model-test|model-test-mutation)
         grep -E '^test .* FAILED$' "$ART/$name.stdout" || true
         tail -40 "$ART/$name.stderr" ;;
     esac
@@ -173,6 +173,12 @@ cli() {
   for name in text_output_of_the_fixture json_output_of_the_fixture an_independent_reader_agrees_on_the_json \
     bad_arguments_exit_1 a_truncated_file_is_an_error a_closed_pipe_ends_the_command_quietly; do
     expect "info: $name" "$ART/cli-info.stdout" "^test $name \.\.\. ok$"
+  done
+  run cli-tokenize cargo test --locked -p cli --test tokenize || FAILED=1
+  for name in ids_are_one_line_and_the_default pieces_are_one_line_for_each_token \
+    control_characters_do_not_reach_the_terminal stdin_is_the_text_with_its_last_newline \
+    bad_arguments_exit_1 a_closed_pipe_ends_the_command_quietly; do
+    expect "tokenize: $name" "$ART/cli-tokenize.stdout" "^test $name \.\.\. ok$"
   done
 }
 

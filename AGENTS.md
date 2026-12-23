@@ -71,7 +71,7 @@ cargo fetch --locked
 - `gguf` depends on `kernels` and `mapfile`. `mapfile` depends on `memmap2`,
   and `memmap2` depends on `libc`. `mapfile` depends on no workspace crate.
   `model` depends on `gguf` and `kernels`. Its tests also use `bench`.
-  `cli` depends on `bench`, `gguf` and `model`. `tokenizer` depends on `gguf`.
+  `cli` depends on `bench`, `gguf`, `model` and `tokenizer`. `tokenizer` depends on `gguf`.
   Its tests also use `fancy-regex`, which adds `aho-corasick`, `bit-set`,
   `bit-vec`, `memchr`, `regex-automata` and `regex-syntax` to `Cargo.lock`.
   No other third-party dependencies. `engine` has no HTTP and no JSON.

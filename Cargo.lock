@@ -37,6 +37,7 @@ dependencies = [
  "bench",
  "gguf",
  "model",
+ "tokenizer",
 ]
 
 [[package]]

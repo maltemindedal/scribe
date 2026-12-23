@@ -1,11 +1,19 @@
 //! What byte-level BPE adds to the vocabulary: which pre-tokenizer splits the
-//! text, and the merges.
+//! text, the merges, and how a piece of text becomes tokens.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use gguf::Gguf;
 
-use crate::{Error, Vocab, metadata};
+use crate::merge::Scratch;
+use crate::vocab::Token;
+use crate::{Attributes, Error, Vocab, alphabet, metadata, pre_tokenize};
+
+thread_local! {
+    /// Shared by all tokenizers of the thread, and empty between two calls.
+    static SCRATCH: RefCell<Scratch> = RefCell::default();
+}
 
 /// Which rules split a text into words before the merges.
 ///
@@ -64,6 +72,8 @@ pub struct Bpe {
     vocab: Vocab,
     pre_tokenizer: PreTokenizer,
     merges: HashMap<(u32, u32), Merge>,
+    /// The token of each byte. Some vocabularies lack a few.
+    bytes: [Option<u32>; 256],
 }
 
 impl Bpe {
@@ -74,7 +84,13 @@ impl Bpe {
             .ok_or_else(|| Error::UnsupportedPreTokenizer(name.to_owned()))?;
         let vocab = Vocab::load(gguf, pre_tokenizer.adds_bos())?;
         let merges = load_merges(gguf, &vocab)?;
+        let mut byte = 0..=u8::MAX;
+        let bytes = std::array::from_fn(|_| {
+            let mut text = [0; 4];
+            vocab.id(alphabet::character(byte.next()?).encode_utf8(&mut text))
+        });
         Ok(Bpe {
+            bytes,
             vocab,
             pre_tokenizer,
             merges,
@@ -92,6 +108,56 @@ impl Bpe {
     /// What two adjacent tokens merge into, if they do.
     pub fn merge(&self, left: u32, right: u32) -> Option<Merge> {
         self.merges.get(&(left, right)).copied()
+    }
+
+    /// Appends the tokens of a text without special tokens.
+    pub(crate) fn encode(&self, text: &str, out: &mut Vec<u32>) {
+        SCRATCH.with_borrow_mut(|scratch| {
+            for word in pre_tokenize(self.pre_tokenizer, text) {
+                self.encode_word(word, scratch, out);
+            }
+            scratch.release();
+        });
+    }
+
+    fn encode_word(&self, word: &str, scratch: &mut Scratch, out: &mut Vec<u32>) {
+        if self.pre_tokenizer.ignore_merges() {
+            let word: String = word.bytes().map(alphabet::character).collect();
+            if let Some(id) = self.vocab.id(&word) {
+                out.push(id);
+                return;
+            }
+        }
+        // A byte without a token is left out, as in llama.cpp. No merge has it,
+        // so the bytes on its two sides never meet.
+        let token = |&byte: &u8| self.bytes[usize::from(byte)];
+        for run in word.as_bytes().split(|byte| token(byte).is_none()) {
+            let ids = run.iter().filter_map(token);
+            scratch.merge(ids, |left, right| self.merge(left, right), out);
+        }
+    }
+}
+
+/// Appends the bytes of one token, `token_to_piece` in llama.cpp.
+pub(crate) fn decode(token: &Token, out: &mut Vec<u8>) {
+    let is = |attributes| token.attributes.intersects(attributes);
+    if is(Attributes::UNKNOWN | Attributes::CONTROL | Attributes::USER_DEFINED) {
+        out.extend_from_slice(token.text.as_bytes());
+    } else if is(Attributes::NORMAL) {
+        for c in token.text.chars() {
+            match alphabet::byte(c) {
+                Some(byte) => out.push(byte),
+                // llama.cpp writes `[UNK_BYTE_0x…]` with the whole text in it,
+                // once for each such character.
+                None => out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes()),
+            }
+        }
+    } else if is(Attributes::BYTE) {
+        let hex = token.text.strip_prefix("<0x");
+        let hex = hex.and_then(|hex| hex.strip_suffix('>'));
+        // `from_str_radix` takes a sign and any number of digits.
+        let hex = hex.filter(|hex| hex.len() == 2 && !hex.starts_with('+'));
+        out.extend(hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()));
     }
 }
 
@@ -122,4 +188,28 @@ fn load_merges(gguf: &Gguf<'_>, vocab: &Vocab) -> Result<HashMap<(u32, u32), Mer
         merges.entry(pair).or_insert(Merge { rank, id: id? });
     }
     Ok(merges)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::support::Header;
+
+    /// Each test has its own thread, and so its own buffers.
+    #[test]
+    fn calls_share_buffers_that_a_long_word_does_not_leave_large() {
+        let buffers = || SCRATCH.with_borrow(Scratch::buffers);
+        let t = Header::bytes("qwen2", &["a a"], &[]).load().unwrap();
+        let tokens = |text: &str| t.encode(text, false, false).len();
+
+        assert_eq!(tokens(&"a".repeat(1000)), 500);
+        let first = buffers();
+        assert!(first.1 >= 1000 && first.2 >= 999, "{first:?}");
+        assert_eq!(tokens("aa a aa"), 5);
+        assert_eq!(buffers(), first);
+
+        assert_eq!(tokens(&"a".repeat(1 << 20)), 1 << 19);
+        let (_, symbols, queue) = buffers();
+        assert!(symbols <= 4096 && queue <= 4096, "{symbols}, {queue}");
+    }
 }

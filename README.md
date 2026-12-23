@@ -10,8 +10,8 @@ check every layer against reference implementations, and serve an
 OpenAI-compatible API. Scribe is in early development. Today it has the Cargo
 workspace, CI, a GGUF parser that maps model files, align-1 block layouts, a
 scalar forward pass in `f32` and Q8_0 for Llama and Qwen3 checked against
-llama.cpp and Hugging Face, a token sampler and a tokenizer vocabulary loader. No command uses
-the last two yet.
+llama.cpp and Hugging Face, a byte-level BPE tokenizer that gives the ids of
+llama.cpp, and a token sampler that no command uses yet.
 The rest of the engine is on the
 [roadmap](https://github.com/maltemindedal/scribe/issues/1).
 
@@ -58,8 +58,8 @@ println!("{} blocks", q.len());
 `GgufFile::map` maps the file instead, under a
 [file contract](docs/reference/gguf-parser.md#file-contract).
 
-The `scribe` binary has two commands. `scribe info <FILE>` prints a GGUF file's
-metadata and tensor table. `dump-logits` runs a model on token ids and
+The `scribe` binary has three commands. `scribe info <FILE>` prints a GGUF file's
+metadata and tensor table. `tokenize` prints the token ids of a text. `dump-logits` runs a model on token ids and
 writes logits and activations for comparison with llama.cpp or Hugging Face. See the [CLI reference](docs/reference/cli.md).
 
 ## Documentation
