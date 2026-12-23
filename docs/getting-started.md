@@ -67,7 +67,7 @@ cargo test --workspace
 ```
 
 Every `test result:` line reports `ok`. Most crates have no tests yet; the
-GGUF parser's tests do the work. 16 tests are reported as ignored. Cargo
+GGUF parser's tests do the work. 18 tests are reported as ignored. Cargo
 may print them in a different order:
 
 ```text
@@ -80,6 +80,8 @@ test card_matches_committed_goldens ... ignored, needs the CI models under model
 test seeded_header_mutations_do_not_panic ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test stories260k_every_header_prefix_is_an_error ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
 test info_matches_the_ci_models ... ignored, needs the CI models under models/ or $SCRIBE_MODELS
+test stories260k_refuses_a_token_past_its_context ... ignored, needs models/stories260K.gguf
+test qwen3_has_the_same_bits_for_every_split ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf and models/Qwen3-0.6B-F32.gguf (cargo xtask reference), and --release
 test dump_logits_runs_the_pinned_qwen3_q8_0_file ... ignored, needs models/Qwen3-0.6B-Q8_0.gguf, and an optimised build
 test qwen3_agrees_with_transformers_at_every_layer ... ignored, needs models/Qwen3-0.6B-F32.gguf and its dumps (cargo xtask reference), and --release
 test qwen3_continues_a_prompt_as_transformers_does ... ignored, needs models/Qwen3-0.6B-F32.gguf (cargo xtask reference), and --release

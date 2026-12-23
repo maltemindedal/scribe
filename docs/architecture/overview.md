@@ -3,7 +3,7 @@
 Scribe is a Cargo workspace of eleven crates. Each crate owns one layer of an
 LLM inference engine. Today the GGUF parser, owned and mapped files, and
 the align-1 block structs are implemented. `model` runs a scalar `f32` forward
-pass for `llama` and `qwen3` files. `xtask` fetches pinned models, and
+pass with a KV cache for `llama` and `qwen3` files. `xtask` fetches pinned models, and
 `bench` compares reference dumps. The `scribe` binary has two commands,
 `info` and `dump-logits`. `sampler` picks tokens and matches stop strings, but no command
 uses it yet. `tokenizer` loads a vocabulary, but does not turn text into ids
@@ -20,8 +20,8 @@ The project goal, milestones and build order live in the
 | `gguf` | GGUF file parsing, mmap, tensor views | Header parser, files in owned memory or mapped (both through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
 | `mapfile` | Bounded owned file reads, and a read-only private mapping; the only `mmap` call | `read_file`, `Mapped::open`, the advise and lock calls. One `unsafe` block. |
 | `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Loads the vocabulary, merges and special tokens of byte-level BPE files with the defaults of the pinned llama.cpp, cuts a text at special tokens ([rules](../tokenizer.md#loading-a-vocabulary)), and splits the text between them into words ([pre-tokenizer](../tokenizer.md#splitting-a-text-into-words)). The merge loop, decoding, SentencePiece and chat templates are not built. |
-| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar operations the forward pass needs ([numerics](../numerics.md)): `f32`, and for Q8_0 the activation quantiser, the matrix product and an embedding row lookup. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` uses it for F32, F16 and BF16. SIMD kernels, products with other quantised types and the thread pool are not built. |
-| `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights and full-recompute scalar forward pass for `llama` and `qwen3` files with F32, F16, BF16 and Q8_0 matrices. Q8_0 matrices are applied without decoding them. It does not run `qwen2`, other types or `rope_freqs.weight`, and has no KV cache. |
+| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar operations the forward pass needs ([numerics](../numerics.md)): `f32`, attention over the past of one KV head, and for Q8_0 the activation quantiser, the matrix product and an embedding row lookup. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` uses it for F32, F16 and BF16. SIMD kernels, products with other quantised types and the thread pool are not built. |
+| `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights, KV cache, memory budget and scalar forward pass for `llama` and `qwen3` files with F32, F16, BF16 and Q8_0 matrices. Q8_0 matrices are applied without decoding them. It does not run `qwen2`, other types or `rope_freqs.weight`. |
 | `sampler` | Logit processing and token sampling | The sampling chain with a seeded draw, and stop strings with holdback. Not connected to `model`. |
 | `engine` | Slots, prefix cache, scheduler | Stub |
 | `server` | HTTP server and OpenAI-compatible API | Stub |
@@ -154,11 +154,52 @@ model keeps one copy of the embedding, which is also its output matrix. An unkno
 unknown key under the architecture prefix, and any other key known to change
 the result in llama.cpp. Ignoring one would give wrong numbers without a crash.
 
-`Model::forward` recomputes the whole sequence on one thread and returns the
-logits of every position. It hands each intermediate result to a callback
+A `Session` is one sequence of tokens: its KV cache, the buffers of a pass, and
+the logits. It borrows the `Model`, which never changes, so one model can have
+several sessions. `Session::forward(tokens, pos0, logits_for)` serves prefill and
+decoding on one thread:
+
+- `pos0` has to be where the cache ends. A gap, an overlap, an unknown token id or
+  a full context is an error, found before anything is computed, and it leaves the
+  session as it was.
+- A long input runs in chunks of `n_batch` tokens (512 by default). A chunk counts
+  as part of the sequence only when it is complete in every layer.
+- `logits_for` names the rows whose logits are wanted: none, the last or all. The
+  output matrix runs only for those.
+- `kv_truncate(n)` forgets every position from `n` on.
+
+The cache holds K after RoPE and V in `f32`, as `[kv_head][position][head_dim]` for
+each layer. The past of a KV head is one slice, and all query heads that share it
+read it together. Query head `h` reads KV head `h / (n_head / n_head_kv)`.
+[Attention](../numerics.md#attention) holds no matrix of scores, and gives the same
+bits however the tokens were split.
+
+`forward_traced` also hands each intermediate result to a callback
 under llama.cpp's name for it. The callback borrows the buffer that the pass
 computed into. Nothing is copied or allocated for it, so an empty callback costs
-nothing. Query head `h` reads KV head `h / (n_head / n_head_kv)`.
+nothing.
+
+### Memory
+
+`Budget::new` adds up what a process with one session needs, from the config and
+`Limits`, before any of it is allocated. `Session::new` starts with the same check.
+A sum that overflows, or one above `Limits::max_bytes` (8 GiB by default), is an
+error with the numbers in it.
+
+| Part | Bytes |
+|---|---|
+| File | Given by the caller, while the bytes of the file are still in memory |
+| Weights | Q8_0 as in the file, everything else 4 per value. `weight_bytes` reads it from the header. |
+| KV cache | `2 * n_layer * n_head_kv * head_dim * n_ctx * 4` |
+| Scratch | The buffers for a chunk of `n_batch` tokens |
+| Logits | `logit_rows * n_vocab * 4` |
+| Tokenizer, queues | Given by the caller. 0 by default, because nothing that runs a model has them yet. |
+| Headroom | 64 MiB by default, for the program, the allocator and the tables of the file |
+
+`n_ctx` is 2,048 by default, and never more than the model's context. In Qwen3-0.6B
+a position takes 224 KiB, so the cache takes 448 MiB at 2,048 positions and
+8.75 GiB at the model's 40,960. The scratch buffers take 76 KiB for one token and
+38 MiB for a chunk of 512.
 
 A Q8_0 matrix is applied to its activation in Q8_0
 ([rules](../numerics.md#q8_0-rules)). The first Q8_0 matrix that needs an
@@ -175,7 +216,7 @@ not `n_embd` in Qwen3-0.6B.
 Correctness is checked by tests, and performance is never measured in CI
 ([ADR 0002](decisions/0002-correctness-only-ci.md)). CI runs on x86-64 Linux
 and arm64 macOS. Tests that need real model files are `#[ignore]`. CI fetches
-the pinned models and runs those tests. It skips the five that need
+the pinned models and runs those tests. It skips the six that need
 reference files or hold for one platform, which run locally
 ([Running the model tests](../guides/running-the-model-tests.md)).
 

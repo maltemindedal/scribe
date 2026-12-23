@@ -21,7 +21,7 @@ mod tiny_model;
 mod tiny_qwen3;
 
 use reference::{ACCEPT, ROUNDING, ids_text, misses};
-use tiny_model::TinyModel;
+use tiny_model::{HEAD_DIM, Meta, N_EMBD, N_HEAD, N_HEAD_KV, TinyModel};
 use tiny_qwen3::tiny_qwen3;
 
 /// A private directory holding `model.gguf`, removed on drop.
@@ -220,7 +220,78 @@ fn a_closed_pipe_ends_the_command_quietly() {
         .unwrap();
     drop(child.stdout.take());
     let out = child.wait_with_output().unwrap();
-    assert_eq!((out.status.code(), out.stderr), (Some(0), Vec::new()));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    // Only what the run takes.
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
+    assert!(stderr.starts_with("memory: "), "{stderr}");
+}
+
+/// The generated model has 100 tokens, 3 layers and 4 KV heads of 12. A run
+/// without a dump keeps one row of logits.
+#[test]
+fn the_memory_of_the_run_is_on_stderr() {
+    let scratch = Scratch::new("memory", &TinyModel::new());
+    let model = scratch.0.join("model.gguf");
+    for (args, logits) in [(&[][..], 100 * 4), (&["--all-positions"], 17 * 100 * 4)] {
+        let ids = ids_text(17);
+        let mut all = vec![model.as_path(), Path::new("--ids"), Path::new(&ids)];
+        all.extend(args.iter().map(Path::new));
+        let out = scribe(&all);
+        assert!(out.status.success(), "{out:?}");
+        let stderr = String::from_utf8(out.stderr).unwrap();
+        let cache = 2 * 3 * 4 * 12 * 17 * 4;
+        for part in [format!("KV cache {cache}, "), format!("logits {logits}, ")] {
+            assert!(stderr.contains(&part), "{stderr}");
+        }
+    }
+}
+
+/// The error counts the file next to the weights, as only the check on the header
+/// does. It comes before the one for a missing tensor, so no weight has been read.
+#[test]
+fn a_run_over_the_memory_limit_is_refused_from_the_header() {
+    // Wide heads on a narrow model: 4 MB of weights, and a KV cache of 54 GiB
+    // for as many ids as fit in one argument.
+    const HEAD: u32 = 40_000;
+    const N_IDS: usize = 60_000;
+    let mut m = TinyModel::new();
+    for (key, value) in &mut m.meta {
+        let new = match *key {
+            "llama.context_length" => N_IDS as u32,
+            "llama.embedding_length" => 2,
+            "llama.attention.head_count" | "llama.attention.head_count_kv" => 1,
+            "llama.attention.key_length" | "llama.attention.value_length" => HEAD,
+            _ => continue,
+        };
+        *value = Meta::U32(new);
+    }
+    let (q, kv) = (N_HEAD * HEAD_DIM, N_HEAD_KV * HEAD_DIM);
+    for w in &mut m.weights {
+        for dim in &mut w.dims {
+            *dim = match *dim {
+                N_EMBD => 2,
+                n if n == q || n == kv => u64::from(HEAD),
+                n => n,
+            };
+        }
+        w.data.resize(w.dims.iter().product::<u64>() as usize, 0.0);
+    }
+    m.weights[0].name = "missing".to_owned();
+    let scratch = Scratch::new("limit", &m);
+    let model = scratch.0.join("model.gguf");
+    let file = std::fs::metadata(&model).unwrap().len();
+    let ids = "0,".repeat(N_IDS);
+    let out = scribe(&[&model, Path::new("--ids"), Path::new(&ids)]);
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{stderr}");
+    let limit = 32u64 << 30;
+    let want = format!("error: the limit is {limit} bytes, and this needs ");
+    assert!(stderr.starts_with(&want), "{stderr}");
+    assert!(
+        stderr.contains(&format!(" (file {file}, weights ")),
+        "{stderr}"
+    );
 }
 
 /// The ids are checked first, so an earlier dump is still whole.
@@ -258,7 +329,7 @@ fn model_and_token_errors_exit_1() {
     Scratch::new("no-ids", &tiny).fails("", "there are no token ids");
     Scratch::new("many-ids", &tiny).fails(
         &"5,".repeat(129),
-        "129 tokens do not fit the context of 128",
+        "129 tokens from position 0 do not fit the context of 128",
     );
 
     let mut m = tiny.clone();

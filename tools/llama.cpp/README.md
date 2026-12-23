@@ -174,9 +174,10 @@ repeat it. The report prints the SHA-256 of all three.
 
 ### Adding a profile
 
-Add a profile in the same change as the first test that runs it. These are
-planned and do not exist yet: the KV cache (#25) and SIMD against scalar kernels
-(#29 to #31). Asking for one is an error.
+Add a profile in the same change as the first test that runs it. SIMD
+against scalar kernels (#29 to #31) is planned and does not exist yet. Asking for
+it is an error. The KV cache has no profile: the tests of `model` compare it with
+a pass without a cache by [bits](../../docs/numerics.md#attention).
 
 1. Decide the reference and its flags.
 2. Make the reference dumps. Write `profiles/<name>-<version>.txt` with the

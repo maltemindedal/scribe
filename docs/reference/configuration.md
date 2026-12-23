@@ -8,7 +8,7 @@ affect building and testing.
 
 | Variable | Used by | Type | Default | Effect |
 |---|---|---|---|---|
-| `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), the three `crates/gguf/tests/resident*.rs`, [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs), [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs), [`crates/cli/tests/qwen3.rs`](../../crates/cli/tests/qwen3.rs), [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)), `cargo xtask models fetch`, `cargo xtask reference`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
+| `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), the three `crates/gguf/tests/resident*.rs`, [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs), [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs), [`crates/cli/tests/qwen3.rs`](../../crates/cli/tests/qwen3.rs), [`crates/model/tests/real_models.rs`](../../crates/model/tests/real_models.rs), [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)), `cargo xtask models fetch`, `cargo xtask reference`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
 | `SCRIBE_EAGER_READ` | [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs) | Present or absent | Absent | When set to any value, the resident-set test of the mapping maps the model with `MapOptions { populate: true }`. That prefaults the file inside `map_with` and the test fails; where it applies is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). `verify.sh model-test` runs the test once with the variable unset, then sets it for one extra run that must fail. |
 | `CARGO_MANIFEST_DIR` | `cargo xtask` and the tests that read repository files or `models/` | Directory path | The path compiled into the program | Cargo sets it. The repository root is two levels above it. See [Target directory](#target-directory). |
 | `CARGO` | [`crates/xtask/tests/lint_policy.rs`](../../crates/xtask/tests/lint_policy.rs) | Program path | `cargo` on the path | Cargo sets it. The test starts the same Cargo to read the dependency graph and to run the tests in `requirements.toml`. |
@@ -117,7 +117,7 @@ or misspelled.
 also turn off the bans on `str::replace` and `f32::max`.
 
 `clippy::indexing_slicing` is off. With Clippy 0.1.100 and outside tests, it
-fires in 70 places: 19 in `kernels`, 18 in `xtask`, 9 in `gguf`, 9 in `model`,
+fires in 97 places: 19 in `kernels`, 18 in `xtask`, 9 in `gguf`, 36 in `model`,
 5 in `bench`, 5 in `cli` and 5 in `tokenizer`. The 14 in `sha256.rs` count once, although `bench` compiles
 that file too. The parser has 4 of the 9 in `gguf`, and `card.rs` has the other
 5. Each of the 4 is in bounds because of a check that has already run or because

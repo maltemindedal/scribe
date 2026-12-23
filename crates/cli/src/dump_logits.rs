@@ -3,18 +3,22 @@
 //! the format `compare` reads, with the record of the run that `accept` needs.
 
 use std::error::Error;
-use std::io;
+use std::io::{self, Write};
 
 use bench::dump::Writer;
 use bench::evidence;
-use gguf::GgufFile;
-use model::{Activation, Model};
+use gguf::{GgufFile, GgufHeader};
+use model::{Activation, Budget, Limits, Model, ModelConfig, OutputRows, Session, weight_bytes};
 
 const USAGE: &str =
     "usage: scribe dump-logits <MODEL> --ids <IDS> [--all-positions] [--dump-dir <DIR>]";
 
 /// The number of tokens printed for a position.
 const TOP: usize = 5;
+
+/// The most memory a run may take. Above the default of `model`, because the
+/// logits of every position are in memory together.
+const MAX_BYTES: u64 = 32 << 30;
 
 struct Args {
     model: String,
@@ -77,51 +81,90 @@ fn parse_ids(text: &str) -> Result<Vec<u32>, String> {
         .collect()
 }
 
+/// A session for exactly the tokens of `args`. A dump needs them in one chunk,
+/// because it has one file per tensor.
+fn limits(args: &Args) -> Limits {
+    let n = args.ids.len().max(1);
+    let mut limits = Limits {
+        n_ctx: n,
+        max_bytes: MAX_BYTES,
+        ..Limits::default()
+    };
+    if args.dump_dir.is_some() {
+        limits.n_batch = n;
+    }
+    if args.dump_dir.is_some() || args.all_positions {
+        limits.logit_rows = n;
+    }
+    limits
+}
+
 pub fn run(args: impl Iterator<Item = String>) -> Result<(), Box<dyn Error>> {
     let args = parse(args)?;
+    let limits = limits(&args);
+    {
+        // From the header alone, before the weights are read. While they are
+        // copied, the file is in memory next to them.
+        let header = GgufHeader::open(&args.model)?;
+        let gguf = header.parsed()?;
+        let file = std::fs::metadata(&args.model)?.len();
+        let config = ModelConfig::from_gguf(&gguf)?;
+        Budget::new(&config, weight_bytes(&gguf), &Limits { file, ..limits })?;
+    }
     let (model, model_sha256) = {
         let file = GgufFile::open(&args.model)?;
         let model = Model::load(file.bytes())?;
         let dumping = args.dump_dir.is_some();
         (model, dumping.then(|| bench::sha256::of(file.bytes())))
     };
-    model.check_ids(&args.ids)?;
+    let mut session = Session::new(&model, &limits)?;
+    let rows = match limits.logit_rows {
+        1 => OutputRows::Last,
+        _ => OutputRows::All,
+    };
+    session.check(&args.ids, 0, rows)?;
+    // Nobody reading stderr is no reason to stop.
+    let _ = writeln!(io::stderr(), "memory: {}", session.budget());
 
     let (logits, wrote) = match (&args.dump_dir, &model_sha256) {
         (Some(dir), Some(sha256)) => {
             let (logits, activations) =
-                dump(&model, &args.ids, sha256, dir).map_err(|e| format!("{dir}: {e}"))?;
+                dump(&mut session, &args.ids, sha256, dir).map_err(|e| format!("{dir}: {e}"))?;
             let (vocab, n) = (model.n_vocab(), args.ids.len());
             let wrote =
                 format!("wrote {activations} activations and logits [{vocab} x {n}] to {dir}\n");
             (logits, wrote)
         }
-        _ => (model.forward(&args.ids, |_| ())?, String::new()),
+        _ => (session.forward(&args.ids, 0, rows)?, String::new()),
     };
 
-    let rows = logits.chunks_exact(model.n_vocab()).enumerate();
-    let skip = match args.all_positions {
+    // The rows are the last ones, and there can be only one.
+    let rows = logits.chunks_exact(model.n_vocab());
+    let rows = (args.ids.len() - rows.len()..).zip(rows);
+    let first = match args.all_positions {
         true => 0,
         false => args.ids.len() - 1,
     };
-    let mut out: String = rows.skip(skip).map(|(i, row)| line(i, row)).collect();
+    let rows = rows.skip_while(|(position, _)| *position < first);
+    let mut out: String = rows.map(|(position, row)| line(position, row)).collect();
     out.push_str(&wrote);
     crate::print(&out)
 }
 
 /// Runs the model and writes each result as it is computed, because together
 /// they can be larger than memory. Returns the logits and the number of activations.
-fn dump(
-    model: &Model,
+fn dump<'s>(
+    session: &'s mut Session,
     ids: &[u32],
     model_sha256: &str,
     dir: &str,
-) -> Result<(Vec<f32>, usize), Box<dyn Error>> {
+) -> Result<(&'s [f32], usize), Box<dyn Error>> {
+    let model = session.model();
     let mut writer = Writer::create(dir)?;
     let mut activations = 0;
     // The pass cannot stop half way, so after an error it runs on for nothing.
     let mut written: io::Result<()> = Ok(());
-    let logits = model.forward(ids, |a: Activation| {
+    let logits = session.forward_traced(ids, 0, OutputRows::All, |a: Activation| {
         if written.is_ok() {
             let name = match a.layer {
                 Some(layer) => format!("{}-{layer}", a.name),
@@ -132,7 +175,7 @@ fn dump(
         }
     })?;
     written?;
-    writer.add("logits", [model.n_vocab(), ids.len(), 1, 1], &logits)?;
+    writer.add("logits", [model.n_vocab(), ids.len(), 1, 1], logits)?;
     writer.finish()?;
     let run = evidence::Run {
         ids,
