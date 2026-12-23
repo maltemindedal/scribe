@@ -35,6 +35,12 @@ fn committed_goldens_are_complete_and_consistent() {
     run("check_golden.py");
 }
 
+/// `gen_unicode.py --check` compares the table with llama.cpp's.
+#[test]
+fn the_character_table_generator_refuses_another_table() {
+    run("test_gen_unicode.py");
+}
+
 #[test]
 fn a_changed_golden_fails_the_checks() {
     run("test_golden.py");

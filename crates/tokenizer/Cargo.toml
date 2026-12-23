@@ -13,3 +13,7 @@ workspace = true
 
 [dependencies]
 gguf = { version = "0.1.0", path = "../gguf" }
+
+# The oracle in tests/oracle.rs. No build of the crate itself uses it.
+[dev-dependencies]
+fancy-regex = { version = "0.22.0", default-features = false, features = ["std", "unicode"] }

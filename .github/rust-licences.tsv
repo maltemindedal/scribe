@@ -1,11 +1,18 @@
+aho-corasick	Unlicense OR MIT
 arbitrary	MIT OR Apache-2.0
+bit-set	Apache-2.0 OR MIT
+bit-vec	Apache-2.0 OR MIT
 cc	MIT OR Apache-2.0
 cfg-if	MIT OR Apache-2.0
+fancy-regex	MIT
 find-msvc-tools	MIT OR Apache-2.0
 getrandom	MIT OR Apache-2.0
 jobserver	MIT OR Apache-2.0
 libc	MIT OR Apache-2.0
 libfuzzer-sys	(MIT OR Apache-2.0) AND NCSA
+memchr	Unlicense OR MIT
 memmap2	MIT OR Apache-2.0
 r-efi	MIT OR Apache-2.0 OR LGPL-2.1-or-later
+regex-automata	MIT OR Apache-2.0
+regex-syntax	MIT OR Apache-2.0
 shlex	MIT OR Apache-2.0
