@@ -1,7 +1,12 @@
 //! Writes small GGUF headers, so a test can load a vocabulary that differs
-//! from a valid one in one place.
+//! from a valid one in one place. Also reads the strings of the golden files.
 
 #![allow(dead_code, reason = "each test file uses a part of this module")]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is the test failing"
+)]
 
 use gguf::Gguf;
 use tokenizer::{Error, Tokenizer};
@@ -119,5 +124,36 @@ impl Header {
     pub fn load(&self) -> Result<Tokenizer, Error> {
         let bytes = self.encode();
         Tokenizer::from_gguf(&Gguf::parse(&bytes).expect("the header is valid GGUF"))
+    }
+}
+
+/// Decodes a JSON string up to its closing quote, and returns the rest.
+pub fn json_string(mut rest: &str) -> (String, &str) {
+    let mut units = Vec::new();
+    loop {
+        let c = rest.chars().next().unwrap();
+        rest = &rest[c.len_utf8()..];
+        match c {
+            '"' => return (String::from_utf16(&units).unwrap(), rest),
+            '\\' => {
+                let escape = rest.as_bytes()[0];
+                rest = &rest[1..];
+                units.push(match escape {
+                    b'u' => {
+                        let (hex, after) = rest.split_at(4);
+                        rest = after;
+                        u16::from_str_radix(hex, 16).unwrap()
+                    }
+                    b'n' => 0x0a,
+                    b't' => 0x09,
+                    b'r' => 0x0d,
+                    b'b' => 0x08,
+                    b'f' => 0x0c,
+                    b'"' | b'\\' | b'/' => escape.into(),
+                    other => panic!("escape {other}"),
+                });
+            }
+            c => units.extend(c.encode_utf16(&mut [0; 2]).iter()),
+        }
     }
 }

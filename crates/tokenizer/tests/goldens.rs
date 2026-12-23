@@ -1,9 +1,11 @@
 //! The real vocabularies against the ids that llama.cpp gives
-//! (`docs/tokenizer.md`), as far as that is possible without a pre-tokenizer.
+//! (`docs/tokenizer.md`), as far as that is possible without the merges.
 //!
 //! - Every golden line shows where llama.cpp cut the text: at the special ids,
 //!   with the bytes of the other ids between them. The partition must be the
 //!   same.
+//! - A token never crosses the end of a word, because the merges stay inside
+//!   one. So every word that the pre-tokenizer makes must end where a token ends.
 //! - A text that is only special tokens and runs of ASCII letters has the same
 //!   ids whatever splits it into words, because a run of letters is one word
 //!   for every pre-tokenizer in this crate. Its ids must be the same.
@@ -15,11 +17,13 @@
     reason = "test code: a failed unwrap is the test failing"
 )]
 
-use std::collections::HashMap;
+mod support;
+
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use gguf::GgufHeader;
-use tokenizer::{Bpe, Error, Fragment, Tokenizer, Vocab};
+use tokenizer::{Bpe, Error, Fragment, Tokenizer, Vocab, pre_tokenize};
 
 fn repo_root() -> PathBuf {
     std::env::var_os("CARGO_MANIFEST_DIR")
@@ -46,7 +50,7 @@ struct Golden {
 /// The generator writes one shape of line only, so this reads only that.
 fn golden(line: &str) -> Golden {
     let rest = line.strip_prefix(r#"{"text": ""#).unwrap();
-    let (text, rest) = string(rest);
+    let (text, rest) = support::json_string(rest);
     let rest = rest.strip_prefix(r#", "ids": ["#).unwrap();
     let (ids, flags) = rest.split_once(']').unwrap();
     let flag = |name: &str| flags.contains(&format!(r#""{name}": true"#));
@@ -60,37 +64,6 @@ fn golden(line: &str) -> Golden {
             .collect(),
         add_special: flag("add_special"),
         parse_special: flag("parse_special"),
-    }
-}
-
-/// Decodes a JSON string up to its closing quote, and returns the rest.
-fn string(mut rest: &str) -> (String, &str) {
-    let mut units = Vec::new();
-    loop {
-        let c = rest.chars().next().unwrap();
-        rest = &rest[c.len_utf8()..];
-        match c {
-            '"' => return (String::from_utf16(&units).unwrap(), rest),
-            '\\' => {
-                let escape = rest.as_bytes()[0];
-                rest = &rest[1..];
-                units.push(match escape {
-                    b'u' => {
-                        let (hex, after) = rest.split_at(4);
-                        rest = after;
-                        u16::from_str_radix(hex, 16).unwrap()
-                    }
-                    b'n' => 0x0a,
-                    b't' => 0x09,
-                    b'r' => 0x0d,
-                    b'b' => 0x08,
-                    b'f' => 0x0c,
-                    b'"' | b'\\' | b'/' => escape.into(),
-                    other => panic!("escape {other}"),
-                });
-            }
-            c => units.extend(c.encode_utf16(&mut [0; 2]).iter()),
-        }
     }
 }
 
@@ -139,6 +112,22 @@ fn cuts(
         }
     }
     pieces
+}
+
+/// The offsets at which a token ends, in the bytes of the text that have a token.
+/// [`cuts`] has checked that every character of the other tokens is one byte.
+fn token_ends(vocab: &Vocab, special: &[&str], golden: &Golden) -> HashSet<usize> {
+    let mut at = 0;
+    let ends = golden.ids.iter().map(|&id| {
+        let text = vocab.text(id).unwrap();
+        at += if special.contains(&text) {
+            text.len()
+        } else {
+            text.chars().count()
+        };
+        at
+    });
+    ends.collect()
 }
 
 /// The merges of one word of ASCII letters, by trying every pair each time.
@@ -249,7 +238,7 @@ fn check(model: &Model) {
     assert_eq!(no_token, model.no_token);
 
     let path = repo_root().join(format!("tests/golden/tokenizer/{}.jsonl", model.stem));
-    let (mut lines, mut compared, mut with_special) = (0, 0, 0);
+    let (mut lines, mut words, mut compared, mut with_special) = (0, 0, 0, 0);
     for line in std::fs::read_to_string(path).unwrap().lines() {
         let golden = golden(line);
         let mut special = model.user_defined.to_vec();
@@ -279,6 +268,22 @@ fn check(model: &Model) {
         assert_eq!(ours, cuts(vocab, &alphabet, &special, &golden), "{line}");
         lines += 1;
 
+        let ends = token_ends(vocab, &special, &golden);
+        let mut at = 0;
+        for fragment in &fragments {
+            match *fragment {
+                Fragment::Text(text) => {
+                    for word in pre_tokenize(bpe.pre_tokenizer(), text) {
+                        at += word.bytes().filter(|b| !no_token.contains(b)).count();
+                        // A word at the start whose bytes all lack a token ends at 0.
+                        assert!(at == 0 || ends.contains(&at), "{word:?} in {line}");
+                        words += 1;
+                    }
+                }
+                Fragment::Token(id) => at += vocab.text(id).unwrap().len(),
+            }
+        }
+
         if !needs_no_pre_tokenizer(&golden.text, &special) {
             continue;
         }
@@ -295,13 +300,14 @@ fn check(model: &Model) {
         with_special += usize::from(special.iter().any(|s| golden.text.contains(s)));
     }
     println!(
-        "goldens model={} partitions={lines} ids={compared} ids_with_special={with_special}",
+        "goldens model={} partitions={lines} words={words} ids={compared} ids_with_special={with_special}",
         model.stem
     );
     // Exact, so that the rule cannot lose lines when the corpus grows. A text
     // added to the corpus can raise the last two.
     assert_eq!(lines % 4, 0);
     assert!(lines >= 4 * 936, "{lines}");
+    assert!(words > 5 * lines, "{words}");
     assert_eq!(compared, model.compared);
     assert_eq!(with_special, model.with_special);
 }

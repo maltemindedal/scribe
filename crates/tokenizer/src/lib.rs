@@ -1,9 +1,10 @@
 //! BPE (later SentencePiece) tokenizer and chat templates.
 //!
-//! Built so far: loading the vocabulary of a GGUF file, and cutting a text at
-//! special tokens. [`Tokenizer::from_gguf`] reads the metadata,
-//! [`Vocab::partition`] cuts a text, and [`Bpe`] has the merge ranks. The
-//! pre-tokenizer and the merge loop that turn text into ids are not built.
+//! Built so far: loading the vocabulary of a GGUF file, cutting a text at
+//! special tokens, and splitting the text between them into words.
+//! [`Tokenizer::from_gguf`] reads the metadata, [`Vocab::partition`] cuts a
+//! text, [`pre_tokenize`] splits it, and [`Bpe`] has the merge ranks. The merge
+//! loop that turns the words into ids is not built.
 //!
 //! The rules are those of llama.cpp at the commit in `tools/llama.cpp/PIN`.
 //! `docs/tokenizer.md` lists them, and where Scribe is stricter.
@@ -13,12 +14,16 @@ mod bpe;
 mod error;
 mod metadata;
 mod partition;
+mod pre_tokenize;
 mod special;
+mod unicode;
+mod unicode_data;
 mod vocab;
 
 pub use bpe::{Bpe, Merge, PreTokenizer};
 pub use error::Error;
 pub use partition::Fragment;
+pub use pre_tokenize::pre_tokenize;
 pub use vocab::{Attributes, Vocab};
 
 use gguf::Gguf;

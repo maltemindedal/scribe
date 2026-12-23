@@ -1,8 +1,8 @@
 # Tokenizer
 
 What the `tokenizer` crate does, and the texts and token ids that it has to
-reproduce. The crate loads a vocabulary and cuts a text at special tokens. It
-does not turn a text into ids yet
+reproduce. The crate loads a vocabulary, cuts a text at special tokens and
+splits the rest into words. It does not turn a text into ids yet
 ([roadmap](https://github.com/maltemindedal/scribe/issues/1)). The
 [test data](#files) comes from llama.cpp.
 
@@ -103,6 +103,69 @@ tokens: the unknown, separator and mask ids, `add_sep_token`,
 `add_space_prefix`, `remove_extra_whitespaces`, the normalizer keys and
 llama.cpp's `clean_spaces` flag, which only its detokenizer uses.
 `suppress_tokens`, which llama.cpp's sampler bans, is not read either.
+
+## Splitting a text into words
+
+BPE merges only inside a word. `pre_tokenize(preset, text)` gives the words of
+one piece of ordinary text between two special tokens, in order. Together they
+are the whole text. It allocates nothing, and its work is linear in the text.
+
+A model defines its words by a regular expression. llama.cpp has hand-written
+state machines for the expressions below, in `src/unicode.cpp`, and Scribe ports
+those. Only the first step of `Smollm`, a single `\p{N}`, runs in a regular
+expression engine there. At each position the first alternative that matches makes the word.
+
+| Preset | Expression in llama.cpp |
+|---|---|
+| `Qwen2` | <code>(?:'[sS]&#124;'[tT]&#124;'[rR][eE]&#124;'[vV][eE]&#124;'[mM]&#124;'[lL][lL]&#124;'[dD])&#124;[^\r\n\p{L}\p{N}]?\p{L}+&#124;\p{N}&#124; ?[^\s\p{L}\p{N}]+[\r\n]*&#124;\s*[\r\n]+&#124;\s+(?!\S)&#124;\s+</code> |
+| `Llama3` | The same with `\p{N}{1,3}` for `\p{N}`. |
+| `Qwen35` | As `Qwen2`, with `[\p{L}\p{M}]+` for `\p{L}+`, and `\p{M}` in the class of other characters. |
+| `Gpt2` | <code>'s&#124;'t&#124;'re&#124;'ve&#124;'m&#124;'ll&#124;'d&#124; ?\p{L}+&#124; ?\p{N}+&#124; ?[^\s\p{L}\p{N}]+&#124;\s+(?!\S)</code> |
+| `Smollm` | `\p{N}`, and then the one of `Gpt2` on each part between two digits. |
+
+- **`Smollm` has two steps.** The end of a part counts as the end of the text.
+  So in `a  1` the two spaces are one word, and in `a  b` they are two.
+- **`Gpt2` and `Smollm`** also make a word of a lone whitespace character that
+  no alternative matches.
+- **Contractions fold ASCII only.** The expressions in the models'
+  `tokenizer.json`, which llama.cpp quotes, have `(?i:'s|...)`. A Unicode-aware
+  engine also matches U+017F (`ſ`) as an `s` there. llama.cpp does not, and
+  neither does Scribe.
+
+### Character classes
+
+`\p{L}`, `\p{N}`, `\p{M}` and `\s` come from llama.cpp's own table, which is
+[Unicode 15.1.0](#what-the-goldens-depend-on), and not from the Rust standard
+library. `char::is_alphabetic` is another set than `\p{L}`. An unassigned code
+point is a plain other character, like punctuation.
+
+[`crates/tokenizer/src/unicode_data.rs`](../crates/tokenizer/src/unicode_data.rs)
+is generated from the llama.cpp source that `tools/llama.cpp/build.sh` checks
+out. It names the commit and has the licence of llama.cpp. To write it again, or
+to compare it:
+
+```sh
+python3 tools/tokenizer/gen_unicode.py
+python3 tools/tokenizer/gen_unicode.py --check
+```
+
+### The oracle
+
+[`oracle.rs`](../crates/tokenizer/tests/oracle.rs) runs the expressions with
+`fancy-regex`, a dependency of the tests only, and requires the same words for
+the corpus, for all short texts of the characters that matter, for random texts,
+and for each code point of planes 0 to 3 alone and beside a letter, a digit,
+whitespace, a line break and punctuation. The expressions are copied from the
+source of llama.cpp. No `tokenizer.json` was read.
+
+The two disagree in two cases. The test lists the code points and fails if they
+are not exactly these. It also requires that Scribe splits at each code point of
+the first case as at an unassigned one:
+
+- **Unicode 16.0.** `fancy-regex` takes its classes from `regex-syntax`, which
+  is at 16.0. That version added 4,302 letters, 80 numbers and 51 marks, such as
+  U+1C89. They are unassigned in llama.cpp. The marks matter for `Qwen35` only.
+- **U+017F**, with the expressions of `tokenizer.json`, as above.
 
 ## Files
 
@@ -219,11 +282,14 @@ There `add_special` does matter: both models ask for a BOS token.
 |---|---|---|
 | `python3 tools/tokenizer/check_golden.py` | Python only | A missing, incomplete or edited file, metadata that disagrees with the pins, and a changed known id. |
 | `python3 tools/tokenizer/gen_golden.py --check` | The llama.cpp build and the models | Any id, hash or text that differs from what llama.cpp gives now. It writes nothing. |
-| `cargo test -p tokenizer --test goldens -- --ignored` | Qwen3 and the other [CI models](guides/running-the-model-tests.md) | A text that Scribe cuts at other places than llama.cpp, for every line. Another id, for the lines that are only special tokens and runs of ASCII letters, which need no pre-tokenizer. |
+| `cargo test -p tokenizer --test goldens -- --ignored` | Qwen3 and the other [CI models](guides/running-the-model-tests.md) | A text that Scribe cuts at other places than llama.cpp, for every line. A word that ends inside a token of llama.cpp, for every line. Another id, for the lines that are only special tokens and runs of ASCII letters, which are one word each. |
+| `cargo test -p tokenizer` | Nothing | A text that is split into other words than the [regular expressions](#the-oracle) give, and work that is not linear. |
+| `python3 tools/tokenizer/gen_unicode.py --check` | The llama.cpp source | A character class that differs from llama.cpp's table. |
 | `python3 tools/tokenizer/diagnose.py` | The llama.cpp source and Qwen3 | A Qwen3 id that the independent Python port gives differently. |
 
 CI runs the first, and the tests that show it can fail, as part of
-`cargo test --workspace`. It runs the Rust test with the other model tests. It
+`cargo test --workspace`, which also has the test of the words. It runs the test
+of the goldens with the other model tests. It
 has no llama.cpp. If somebody changes an id
 and also updates the hash in `<model>.meta.json`, only
 `gen_golden.py --check` notices.

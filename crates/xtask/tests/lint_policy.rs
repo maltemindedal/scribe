@@ -62,20 +62,21 @@ const ALLOWED: &[Allowed] = &[
     Allowed {
         krate: "tokenizer",
         normal: &["gguf"],
-        dev: &[],
+        dev: &["fancy-regex", "fancy-regex/std", "fancy-regex/unicode"],
         build: &[],
     },
 ];
 
 /// The names in `ALLOWED` that come from crates.io. Every other name is a
 /// workspace crate and needs its `path`.
-const THIRD_PARTY: &[&str] = &["memmap2"];
+const THIRD_PARTY: &[&str] = &["fancy-regex", "memmap2"];
 
 const DEPENDENCY_TABLES: &[&str] = &["dependencies", "dev-dependencies", "build-dependencies"];
 
 /// The keys a dependency may set. `package`, `git`, `registry` and
-/// `workspace` each change which code the name stands for.
-const DEPENDENCY_KEYS: &[&str] = &["version", "path", "features"];
+/// `workspace` each change which code the name stands for. `default-features`
+/// can only turn features off.
+const DEPENDENCY_KEYS: &[&str] = &["version", "path", "features", "default-features"];
 
 /// The tables each file may have; `*` is any one key. The rest is reported,
 /// because `[patch]`, `[replace]`, `[workspace.dependencies]`, a root
