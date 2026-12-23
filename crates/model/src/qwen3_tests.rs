@@ -12,7 +12,7 @@ use kernels::scalar::RopePairing;
 
 use crate::forward::{KvHead, kv_head};
 use crate::matrix::Matrix;
-use crate::tests::tiny_model;
+use crate::tests::{bits, logits, tiny_model, traced};
 use crate::{Activation, Architecture, Error, Model};
 
 #[path = "../../../tools/reference/tiny-qwen3/tiny_qwen3.rs"]
@@ -70,7 +70,7 @@ fn misses(model: &Model, n: usize, kv_head: KvHead, bound: f64) -> Vec<Miss> {
         let data = a.data.to_vec();
         seen.push((name, Tensor { ne: a.ne, data }));
     };
-    let data = model.forward_with(&ids(n), kv_head, &mut keep).unwrap();
+    let data = traced(model, &ids(n), kv_head, &mut keep);
     let ne = [model.n_vocab(), n, 1, 1];
     seen.push(("logits".to_owned(), Tensor { ne, data }));
 
@@ -178,13 +178,10 @@ fn a_head_width_from_the_model_width_does_not_load() {
 #[test]
 fn a_prefix_has_the_same_bits_alone() {
     let (model, ids) = (load(), ids(17));
-    let bits = |ids: &[u32]| -> Vec<u32> {
-        let logits = model.forward(ids, |_| ()).unwrap();
-        logits.iter().map(|v| v.to_bits()).collect()
-    };
-    let all = bits(&ids);
+    let run = |ids: &[u32]| bits(&logits(&model, ids));
+    let all = run(&ids);
     for n in [1, 8, 16] {
-        assert_eq!(bits(&ids[..n]), all[..n * model.n_vocab()], "{n}");
+        assert_eq!(run(&ids[..n]), all[..n * model.n_vocab()], "{n}");
     }
 }
 

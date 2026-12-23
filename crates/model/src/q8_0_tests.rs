@@ -8,25 +8,18 @@ use gguf::{GgmlType, Gguf};
 use kernels::BlockQ8_0;
 use kernels::scalar::{dequantize_row, quantize_row_q8_0, rms_norm, vec_dot_q8_0_q8_0};
 
+use crate::forward::kv_head;
 use crate::matrix::{Matrix, QUANTISED};
 use crate::qwen3_tests::tiny_qwen3::tiny_qwen3;
 use crate::tests::tiny_model::{self, TinyModel};
-use crate::tests::{ids, q8_0, with_some_matrices};
+use crate::tests::{bits, ids, logits, q8_0, traced, with_some_matrices};
 use crate::{Activation, Model};
 
 const N_LAYER: usize = tiny_model::N_LAYER as usize;
 
 /// The file with the matrices that `pick` names in Q8_0.
-fn file(tiny: &TinyModel, pick: impl Fn(&str) -> bool) -> Vec<u8> {
+pub(crate) fn file(tiny: &TinyModel, pick: impl Fn(&str) -> bool) -> Vec<u8> {
     with_some_matrices(tiny, pick, GgmlType::Q8_0, q8_0)
-}
-
-fn bits(values: &[f32]) -> Vec<u32> {
-    values.iter().map(|v| v.to_bits()).collect()
-}
-
-fn logits(model: &Model, ids: &[u32]) -> Vec<f32> {
-    model.forward(ids, |_| ()).unwrap()
 }
 
 /// `w` applied to each row of `n_in` values, one weight row at a time.
@@ -56,11 +49,11 @@ fn every_q8_0_matrix_is_applied_to_its_own_activation() {
     let model = Model::load(&file).unwrap();
     let ids = ids(17);
     let mut seen = HashMap::new();
-    let logits = model.forward(&ids, |a: Activation| {
+    let logits = traced(&model, &ids, kv_head, |a: Activation| {
         let key = (a.name, a.layer);
         assert!(seen.insert(key, a.data.to_vec()).is_none(), "{key:?} twice");
     });
-    seen.insert(("logits", None), logits.unwrap());
+    seen.insert(("logits", None), logits);
 
     let check = |weight: &str, x: &str, y: &str, layer: Option<usize>, n_in: usize| {
         let blocks = gguf.tensor_blocks(weight).unwrap();

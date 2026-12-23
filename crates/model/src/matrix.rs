@@ -1,11 +1,7 @@
 //! Weight matrices, and the rows they are applied to.
 
-use std::cell::OnceCell;
-
 use kernels::BlockQ8_0;
 use kernels::scalar::{embedding_row_q8_0, matvec, matvec_q8_0, quantize_row_q8_0};
-
-use crate::forward::zeros;
 
 /// A matrix in the form the pass computes with. Each row is contiguous and has
 /// one element per input.
@@ -21,8 +17,10 @@ pub(crate) enum Matrix {
 pub(crate) struct Input<'a> {
     x: &'a [f32],
     n_in: usize,
-    /// `x` in Q8_0. The first Q8_0 matrix makes it, and the others share it.
-    q8_0: OnceCell<Vec<BlockQ8_0>>,
+    /// Room for `x` in Q8_0.
+    blocks: &'a mut [BlockQ8_0],
+    /// The first Q8_0 matrix fills `blocks`, and the others share it.
+    quantised: bool,
 }
 
 // How often the pass on this thread has quantised an [`Input`].
@@ -30,21 +28,28 @@ pub(crate) struct Input<'a> {
 thread_local!(pub(crate) static QUANTISED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
 impl<'a> Input<'a> {
-    pub fn new(x: &'a [f32], n_in: usize) -> Self {
-        let q8_0 = OnceCell::new();
-        Input { x, n_in, q8_0 }
+    /// `blocks` has room for at least the whole blocks of `x`. Its contents do
+    /// not matter.
+    pub fn new(x: &'a [f32], n_in: usize, blocks: &'a mut [BlockQ8_0]) -> Self {
+        Input {
+            x,
+            n_in,
+            blocks,
+            quantised: false,
+        }
     }
 
     /// The parser has checked that a row of a Q8_0 matrix, so also `n_in`, is
     /// whole blocks.
-    fn q8_0(&self) -> &[BlockQ8_0] {
-        self.q8_0.get_or_init(|| {
+    fn q8_0(&mut self) -> &[BlockQ8_0] {
+        let blocks = &mut self.blocks[..self.x.len() / 32];
+        if !self.quantised {
             #[cfg(test)]
             QUANTISED.set(QUANTISED.get() + 1);
-            let mut blocks = zeros(self.x.len() / 32);
-            quantize_row_q8_0(self.x, &mut blocks);
-            blocks
-        })
+            quantize_row_q8_0(self.x, blocks);
+            self.quantised = true;
+        }
+        blocks
     }
 }
 
@@ -57,10 +62,10 @@ impl Matrix {
         }
     }
 
-    /// Applies the matrix to each row of `input`. A result row has `n_out`
-    /// elements.
-    pub fn apply(&self, input: &Input, n_out: usize) -> Vec<f32> {
-        let mut out = zeros(input.x.len() / input.n_in * n_out);
+    /// Applies the matrix to each row of `input`, of which there is at least
+    /// one. `out` gets as many rows.
+    pub fn apply(&self, input: &mut Input, out: &mut [f32]) {
+        let n_out = out.len() / (input.x.len() / input.n_in);
         let rows = out.chunks_exact_mut(n_out);
         match self {
             Matrix::F32(w) => {
@@ -69,12 +74,19 @@ impl Matrix {
                 }
             }
             Matrix::Q8_0(w) => {
-                let x = input.q8_0().chunks_exact(input.n_in / 32);
-                for (x, out) in x.zip(rows) {
+                let n_in = input.n_in;
+                for (x, out) in input.q8_0().chunks_exact(n_in / 32).zip(rows) {
                     matvec_q8_0(w, x, out);
                 }
             }
         }
-        out
+    }
+
+    /// The bytes of its values.
+    pub fn bytes(&self) -> usize {
+        match self {
+            Matrix::F32(w) => size_of_val(&w[..]),
+            Matrix::Q8_0(w) => size_of_val(&w[..]),
+        }
     }
 }

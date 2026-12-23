@@ -1,14 +1,15 @@
-//! Why a model did not load or run.
+//! Why a model did not load, or why a session did not start or run.
 
 use std::fmt;
 
 use gguf::GgmlType;
 use kernels::scalar::DequantizeError;
 
-use crate::Architecture;
+use crate::{Architecture, Budget};
 
-pub type Result<T> = std::result::Result<T, Error>;
+pub type Result<T, E = Error> = std::result::Result<T, E>;
 
+/// Why a model did not load or a session did not start.
 #[derive(Debug)]
 pub enum Error {
     /// The file is not a valid GGUF file.
@@ -49,15 +50,18 @@ pub enum Error {
     },
     /// A tensor the forward pass would ignore.
     UnexpectedTensor(String),
-    NoTokens,
-    TooManyTokens {
+    /// This count of [`Limits`](crate::Limits) is 0.
+    ZeroLimit(&'static str),
+    /// A part of the memory, for `count` positions or rows, is larger than
+    /// anything that can be allocated.
+    MemoryOverflow {
+        part: &'static str,
         count: usize,
-        n_ctx: usize,
     },
-    TokenOutOfRange {
-        position: usize,
-        id: u32,
-        n_vocab: usize,
+    /// The process would take more than its limit.
+    MemoryLimit {
+        budget: Budget,
+        max_bytes: u64,
     },
 }
 
@@ -98,18 +102,14 @@ impl fmt::Display for Error {
             } => write!(f, "tensor `{name}` is {actual:?}, it must be {expected}"),
             Error::Dequantize { name, error } => write!(f, "tensor `{name}`: {error}"),
             Error::UnexpectedTensor(name) => write!(f, "tensor `{name}` is not supported"),
-            Error::NoTokens => write!(f, "there are no token ids"),
-            Error::TooManyTokens { count, n_ctx } => {
-                write!(f, "{count} tokens do not fit the context of {n_ctx}")
-            }
-            Error::TokenOutOfRange {
-                position,
-                id,
-                n_vocab,
-            } => write!(
+            Error::ZeroLimit(name) => write!(f, "the limit `{name}` is 0"),
+            Error::MemoryOverflow { part, count } => write!(
                 f,
-                "token id {id} at position {position} is outside the vocabulary of {n_vocab}"
+                "the {part} for {count} positions is larger than any memory"
             ),
+            Error::MemoryLimit { budget, max_bytes } => {
+                write!(f, "the limit is {max_bytes} bytes, and this needs {budget}")
+            }
         }
     }
 }
@@ -129,3 +129,70 @@ impl From<gguf::Error> for Error {
         Error::Gguf(e)
     }
 }
+
+/// Why a session refused a call. It is unchanged after each of these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForwardError {
+    NoTokens,
+    /// The tokens do not start where the cache ends. A larger `pos0` would leave
+    /// a gap, and a smaller one would replace positions without
+    /// [`kv_truncate`](crate::Session::kv_truncate).
+    WrongPosition {
+        pos0: usize,
+        len: usize,
+    },
+    ContextFull {
+        count: usize,
+        pos0: usize,
+        n_ctx: usize,
+    },
+    TokenOutOfRange {
+        position: usize,
+        id: u32,
+        n_vocab: usize,
+    },
+    /// Logits for `count` rows do not fit the buffer
+    /// ([`Limits::logit_rows`](crate::Limits::logit_rows)).
+    TooManyRows {
+        count: usize,
+        logit_rows: usize,
+    },
+    /// Only `len` positions are there to keep.
+    TruncatePastEnd {
+        n: usize,
+        len: usize,
+    },
+}
+
+impl fmt::Display for ForwardError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ForwardError::NoTokens => write!(f, "there are no token ids"),
+            ForwardError::WrongPosition { pos0, len } => write!(
+                f,
+                "the tokens start at position {pos0}, the cache ends at {len}"
+            ),
+            ForwardError::ContextFull { count, pos0, n_ctx } => write!(
+                f,
+                "{count} tokens from position {pos0} do not fit the context of {n_ctx}"
+            ),
+            ForwardError::TokenOutOfRange {
+                position,
+                id,
+                n_vocab,
+            } => write!(
+                f,
+                "token id {id} at position {position} is outside the vocabulary of {n_vocab}"
+            ),
+            ForwardError::TooManyRows { count, logit_rows } => write!(
+                f,
+                "logits for {count} positions do not fit the buffer of {logit_rows}"
+            ),
+            ForwardError::TruncatePastEnd { n, len } => {
+                write!(f, "cannot keep {n} positions, the cache has {len}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ForwardError {}

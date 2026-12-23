@@ -20,11 +20,11 @@ Preconditions:
 - `verify.sh doctor` passes. Run `cargo fetch --locked` once before offline `all`. Expect only the server skip in `all`.
 
 - **Build.** Run `verify.sh build`. The output shows `[build] exit=0`.
-- **Test.** Run `verify.sh test`. The output shows `PASS all <N> test result lines are ok` and a count such as `N passed, 16 ignored`.
+- **Test.** Run `verify.sh test`. The output shows `PASS all <N> test result lines are ok` and a count such as `N passed, 18 ignored`.
 - **Before a PR.** Run `verify.sh pr` with the four CI models in `models/` or an absolute `SCRIBE_MODELS` directory. Missing models fail after the lightweight checks. Run `verify.sh models` to fetch them, or use the shared cache described in `MODELS.md`. The PR mode always selects `ci`.
 - **Proof.** Check `fmt.exit`, `clippy.exit`, `test.summary`, `models-warm.stdout`, and the [model test evidence](model-test.md). A successful run ends with `RESULT: PASS (pr)`.
 
 ## Gotchas
 
 - `pr` and its two CI phases set `RUSTFLAGS=-D warnings` and the first phase runs `cargo fmt --all --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings`. It covers the host platform. CI still checks both architectures and the separate PR metadata workflow checks the merge method.
-- Exactly 16 tests are ignored on purpose. Eleven need the CI GGUF files under `models/` or `$SCRIBE_MODELS`. One needs llama.cpp reference dumps (see `features/llama-cpp-reference.md`), two need the files that `cargo xtask reference` writes (see [the guide](../../../../docs/guides/running-the-model-tests.md#3-compare-qwen3-with-hugging-face)), and two compare Q8_0 with llama.cpp on one platform (see [its README](../../../../tools/llama.cpp/README.md#q8_0-against-llamacpp)).
+- Exactly 18 tests are ignored on purpose. Twelve need the CI GGUF files under `models/` or `$SCRIBE_MODELS`. One needs llama.cpp reference dumps (see `features/llama-cpp-reference.md`), three need the files that `cargo xtask reference` writes (see [the guide](../../../../docs/guides/running-the-model-tests.md#3-compare-qwen3-with-hugging-face)), and two compare Q8_0 with llama.cpp on one platform (see [its README](../../../../tools/llama.cpp/README.md#q8_0-against-llamacpp)).

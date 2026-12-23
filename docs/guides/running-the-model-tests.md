@@ -4,7 +4,7 @@ Some tests check Scribe against real model files. They are marked
 `#[ignore]`, so `cargo test --workspace` skips them. This guide shows how to
 fetch the models they need and run them.
 
-Today there are 16 such tests:
+Today there are 18 such tests:
 
 - `parses_qwen3_0_6b_q8_0` in
   [`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs) parses
@@ -77,6 +77,16 @@ Today there are 16 such tests:
   platform, so CI skips them. The
   [llama.cpp README](../../tools/llama.cpp/README.md#q8_0-against-llamacpp) shows how
   to run them, and what to do on another platform.
+- `stories260k_refuses_a_token_past_its_context` in
+  [`crates/model/tests/real_models.rs`](../../crates/model/tests/real_models.rs)
+  fills the 128 positions that `stories260K.gguf` allows. It checks that a longer
+  prompt and one more token are refused with the numbers in the error, and that
+  the session can go on after a truncation.
+- `qwen3_has_the_same_bits_for_every_split` in the same file runs 520
+  positions of Qwen3-0.6B, in Q8_0 and in F32, in one chunk, token by token, and
+  in chunks of 7, 64 and 512. Every logit has to have the same bits. It needs the
+  F32 file that `cargo xtask reference` writes, so CI skips it.
+  [Section 4](#4-compare-the-ways-to-split-a-prompt) runs it.
 - `vocabularies_match_the_llama_cpp_goldens` in
   [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)
   loads the vocabularies of Qwen3-0.6B and SmolLM2-135M and compares them with
@@ -124,17 +134,18 @@ model tests and residency controls. It prints one `rss` line per way to open
 the file (`mapped`, `owned` and `inspection`), and an `UNAVAILABLE` line for
 each check that the platform cannot make. Any such line fails the run on Linux.
 To run just the positive tests directly,
-use the four commands below.
+use the five commands below.
 
 ```sh
 cargo test -p gguf -- --ignored --skip seeded_header_mutations_do_not_panic --exact
 cargo test -p gguf -p cli --test conformance --test qwen3 --profile mutation -- --ignored --exact seeded_header_mutations_do_not_panic dump_logits_runs_the_pinned_qwen3_q8_0_file
 cargo test -p cli --test info -- --ignored
+cargo test -p model --test real_models -- --ignored --exact stories260k_refuses_a_token_past_its_context
 cargo test -p tokenizer --test goldens -- --ignored
 ```
 
 `--ignored` runs only the ignored tests. The second command uses the mutation
-profile named above. Expected result, across all four commands:
+profile named above. Expected result, across all five commands:
 
 ```text
 test card_matches_committed_goldens ... ok
@@ -147,10 +158,11 @@ test owned_qwen3_holds_one_copy_of_the_file ... ok
 test inspecting_qwen3_reads_only_the_header ... ok
 test dump_logits_runs_the_pinned_qwen3_q8_0_file ... ok
 test info_matches_the_ci_models ... ok
+test stories260k_refuses_a_token_past_its_context ... ok
 test vocabularies_match_the_llama_cpp_goldens ... ok
 ```
 
-The lines above are the ignored `gguf`, `cli` and `tokenizer` tests. Cargo may print them in a
+The lines above are the ignored `gguf`, `cli`, `model` and `tokenizer` tests. Cargo may print them in a
 different order.
 
 ## 3. Compare Qwen3 with Hugging Face
@@ -168,7 +180,18 @@ the dumps that its profile was calibrated with. Yours can differ
 ([what to do then](../../tools/reference/README.md#on-another-machine)). The
 second one needs only the F32 GGUF, which is the same on every machine.
 
-## 4. Regenerate the header-card goldens
+## 4. Compare the ways to split a prompt
+
+With both files of Qwen3-0.6B in `models/`:
+
+```sh
+cargo test --release -p model --test real_models -- --ignored --nocapture qwen3
+```
+
+It runs the five ways at the same time, on five threads that share the weights. It
+took 132 s and 4.9 GB on an arm64 Mac.
+
+## 5. Regenerate the header-card goldens
 
 Install `gguf==0.19.0` from
 [`tools/requirements-gguf.txt`](../../tools/requirements-gguf.txt). From the

@@ -9,7 +9,7 @@ use gguf::{GgmlType, Gguf};
 use kernels::scalar::{RopePairing, dequantize_row, f16_to_f32, f32_to_f16};
 
 use crate::forward::{KvHead, kv_head};
-use crate::{Activation, Architecture, Error, Model, ModelConfig};
+use crate::{Activation, Architecture, Error, Limits, Model, ModelConfig, OutputRows, Session};
 
 #[path = "../../../tools/tiny-model/reference.rs"]
 mod reference;
@@ -32,18 +32,43 @@ pub(crate) fn ids(n: usize) -> Vec<u32> {
     ids
 }
 
+/// Runs `ids` in one chunk, as `scribe dump-logits` does. Returns the logits of
+/// every position.
+pub(crate) fn traced(
+    model: &Model,
+    ids: &[u32],
+    kv_head: KvHead,
+    trace: impl FnMut(Activation),
+) -> Vec<f32> {
+    let limits = Limits {
+        n_batch: ids.len(),
+        logit_rows: ids.len(),
+        ..Limits::default()
+    };
+    let mut session = Session::new(model, &limits).unwrap();
+    session.kv_head = kv_head;
+    let logits = session.forward_traced(ids, 0, OutputRows::All, trace);
+    logits.unwrap().to_vec()
+}
+
+pub(crate) fn logits(model: &Model, ids: &[u32]) -> Vec<f32> {
+    traced(model, ids, kv_head, |_| ())
+}
+
+pub(crate) fn bits(values: &[f32]) -> Vec<u32> {
+    values.iter().map(|v| v.to_bits()).collect()
+}
+
 fn run(model: &Model, n: usize, kv_head: KvHead, bound: f64) -> Vec<Miss> {
     let mut seen = HashMap::new();
-    let logits = model
-        .forward_with(&ids(n), kv_head, |a: Activation| {
-            let name = match a.layer {
-                Some(layer) => format!("{}-{layer}", a.name),
-                None => a.name.to_owned(),
-            };
-            let data = a.data.to_vec();
-            seen.insert(name, Tensor { ne: a.ne, data });
-        })
-        .unwrap();
+    let logits = traced(model, &ids(n), kv_head, |a: Activation| {
+        let name = match a.layer {
+            Some(layer) => format!("{}-{layer}", a.name),
+            None => a.name.to_owned(),
+        };
+        let data = a.data.to_vec();
+        seen.insert(name, Tensor { ne: a.ne, data });
+    });
     let ne = [model.n_vocab(), n, 1, 1];
     seen.insert("logits".into(), Tensor { ne, data: logits });
     misses(n, bound, |name| seen.get(name).cloned())
@@ -94,12 +119,9 @@ fn a_tied_model_reuses_the_embedding() {
     assert_eq!(copied.weights[0].name, "token_embd.weight");
     copied.weights.last_mut().unwrap().data = copied.weights[0].data.clone();
 
-    let logits = |m: &TinyModel| {
-        let logits = load(m).unwrap().forward(&ids(17), |_| ()).unwrap();
-        logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
-    };
-    assert_eq!(logits(&tied), logits(&copied));
-    assert_ne!(logits(&tied), logits(&tiny));
+    let run = |m: &TinyModel| bits(&logits(&load(m).unwrap(), &ids(17)));
+    assert_eq!(run(&tied), run(&copied));
+    assert_ne!(run(&tied), run(&tiny));
 
     let model = load(&tied).unwrap();
     assert!(model.config.tied_output);
@@ -236,13 +258,7 @@ fn f16_and_bf16_matrices_run_as_the_values_they_hold() {
         upper.flat_map(u16::to_le_bytes).collect()
     };
     let encoders: [(GgmlType, Encode); 2] = [(GgmlType::F16, &f16), (GgmlType::Bf16, &bf16)];
-    let logits = |file: &[u8]| {
-        let logits = Model::load(file)
-            .unwrap()
-            .forward(&ids(17), |_| ())
-            .unwrap();
-        logits.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
-    };
+    let run = |file: &[u8]| bits(&logits(&Model::load(file).unwrap(), &ids(17)));
     for (ty, encode) in encoders {
         let mut decoded = tiny.clone();
         for w in decoded.weights.iter_mut().filter(|w| w.dims.len() == 2) {
@@ -251,7 +267,7 @@ fn f16_and_bf16_matrices_run_as_the_values_they_hold() {
         }
         assert_ne!(decoded, tiny, "{ty} holds every value exactly");
         let file = with_matrices(&tiny, ty, encode);
-        assert_eq!(logits(&file), logits(&decoded.to_gguf()), "{ty}");
+        assert_eq!(run(&file), run(&decoded.to_gguf()), "{ty}");
     }
 }
 
@@ -287,35 +303,6 @@ fn a_tensor_the_pass_would_ignore_is_an_error() {
             "{got:?}"
         );
     }
-}
-
-#[test]
-fn token_ids_are_checked() {
-    let model = load(&TinyModel::new()).unwrap();
-    let run = |ids: &[u32]| {
-        let logits = model.forward(ids, |_| ());
-        // The check on its own gives the same answer, before anything is computed.
-        let checked = model.check_ids(ids).map_err(|e| e.to_string());
-        assert_eq!(checked.err(), logits.as_ref().err().map(|e| e.to_string()));
-        logits
-    };
-    assert_eq!(run(&[0, 99]).unwrap().len(), 200);
-    for id in [100, u32::MAX] {
-        let got = run(&[0, id]);
-        assert!(
-            matches!(got, Err(Error::TokenOutOfRange { position: 1, id: i, n_vocab: 100 }) if i == id),
-            "{got:?}"
-        );
-    }
-    assert!(matches!(run(&[]), Err(Error::NoTokens)));
-    assert_eq!(run(&[1; 128]).unwrap().len(), 12_800);
-    assert!(matches!(
-        run(&[1; 129]),
-        Err(Error::TooManyTokens {
-            count: 129,
-            n_ctx: 128
-        })
-    ));
 }
 
 /// The config of the tiny model after `change`.

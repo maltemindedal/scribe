@@ -12,7 +12,8 @@ about their results.
 | Accumulators | `f32`, except the sum of squares in RMSNorm |
 | Weights | Q8_0 matrices stay in their blocks. F16 and BF16 matrices are decoded to `f32` while loading, which is exact. |
 | Activations in a Q8_0 matrix product | Q8_0, quantised once for all the matrices they are applied to: Q, K and V share one, and so do gate and up. |
-| KV cache | `f32` during bring-up. It is not built yet ([roadmap](https://github.com/maltemindedal/scribe/issues/1)). |
+| KV cache | `f32`: K after RoPE, and V. |
+| Attention scores | `f32`, one at a time. No row of them is held ([order](#attention)). |
 
 `f64` appears in three places:
 
@@ -34,6 +35,35 @@ can still use vector registers. Q8_0 products have [another order](#q8_0-rules).
 
 The `algebraic_*` operations let the compiler choose the order. No crate in the
 workspace uses them.
+
+## Attention
+
+`kernels::attention::attend` computes the softmax of a query head while it reads
+the keys and values of its KV head, first position first. `m` is the largest score
+so far, and it starts at `-inf`:
+
+```text
+for each position p, in order:
+    s = dot(query, key[p]) * factor
+    if s is -inf: skip p
+    if s > m:                    # a new maximum
+        keep = expf(m - s)
+        sum, out = sum * keep, out * keep
+        m = s
+    weight = expf(s - m)
+    sum = sum + weight
+    out = out + weight * value[p]
+out = out / sum
+```
+
+- The result depends only on the positions up to the query, in their order. So a
+  prompt in one chunk, in several, or token by token gives the same bits, in `f32`
+  as well as in Q8_0. This holds as long as every kernel gives a row the same bits
+  whatever the number of rows.
+- A softmax of the whole row adds in another order. Over 81 positions of the
+  generated models the logits differ from that by at most 1.2e-5, and the tests
+  allow a relative 1e-5, or an absolute 1e-5 for a logit below 1.
+- `softmax` has the same special cases, but the pass does not use it.
 
 ## Q8_0 rules
 
@@ -194,6 +224,9 @@ depend on the target.
 | `softmax` | every element is `-inf` | 0 for every element |
 | `softmax` | no elements | no elements |
 | `softmax` | any element is NaN or `+inf` | NaN for every element |
+| `attend` | a score is `-inf` | that position adds nothing |
+| `attend` | every score is `-inf`, or there is no position | 0 for every element |
+| `attend` | any score is NaN or `+inf` | NaN for every element |
 | `silu` | `-inf` | NaN, as in ggml |
 | `quantize_row_q8_0` | a block with NaN, an infinity or an element above about 8.3e6 in magnitude | NaN in every product with that block |
 | `rms_norm` | an element above about 1.8e19 in magnitude | 0 for every finite element, as in ggml: its `f32` square is `inf` |

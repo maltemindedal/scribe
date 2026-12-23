@@ -191,13 +191,27 @@ set, threads, architecture, numerical mode and the SHA-256 of `<MODEL>`, and
 `SHA256SUMS` for all the other files. The mode is `scalar-q8_0` if the pass
 applies any Q8_0 matrix, and `scalar-f32` if not.
 
-It reads the whole model into memory, so changing the file afterwards does not
-affect the run, and `BUILD_INFO` has the hash of the bytes that were used.
-There is no KV cache, and the logits of all positions are in memory together. The
-F32 file of Qwen3-0.6B at 1,000 positions took a minute and 4.6 GB in a release
-build on an arm64 Mac. The Q8_0 file at 17 positions took 1.9 s and 1.3 GB, twice
-the size of the file. An activation that is NaN, infinite or too large for Q8_0
-gives [NaN logits](../numerics.md#q8_0-rules), which are printed as such.
+Before it reads the weights, it adds up the memory of the run
+([parts](../architecture/overview.md#memory)) from the header, with the file and
+the weights counted next to each other. A run that needs more than 32 GiB is an
+error. Then it reads the whole model into memory, so changing the file afterwards
+does not affect the run, and `BUILD_INFO` has the hash of the bytes that were used.
+
+Once the ids are checked, one line on stderr says what the run takes without the
+file. For `scribe-tiny-f32.gguf` at 17 positions with `--all-positions`:
+
+```text
+memory: 67846370 bytes (weights 642816, KV cache 19584, scratch 68306, logits 6800, headroom 67108864)
+```
+
+With `--all-positions` or `--dump-dir` the logits of all positions are in memory
+together, and with `--dump-dir` the activations of a layer are too. Otherwise only
+the last row of logits is computed. In a release build on an arm64 Mac, the F32 file
+of Qwen3-0.6B at 1,000 positions with `--all-positions` took 39 s and 5.7 GB at its
+peak, and the Q8_0 file at 17 positions took 1.5 s and 1.3 GB. macOS had not taken
+the memory of the file back by then, so the peak is near the file and that line
+together. An activation that is NaN, infinite or too large for Q8_0 gives
+[NaN logits](../numerics.md#q8_0-rules), which are printed as such.
 
 Errors go to stderr as `error: <message>` with exit code 1. The model and the
 ids are checked before anything is written. The command rejects:
@@ -217,5 +231,6 @@ ids are checked before anything is written. The command rejects:
 - a matrix of any other type, before any weight is decoded. For a type that is
   valid in such a file, such as Q4_K, the message names every type of the file
   that does not run. For one that is not, such as I32, it names the tensor;
+- a run that needs more than 32 GiB of memory, before any weight is read;
 - no ids, more ids than the `context_length` of the model, and an id outside the
   vocabulary, with its position.

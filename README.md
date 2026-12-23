@@ -28,7 +28,7 @@ cargo build --workspace
 cargo test --workspace
 ```
 
-Every `test result:` line reports `ok`, with 16 tests ignored because
+Every `test result:` line reports `ok`, with 18 tests ignored because
 they need a model file or reference dumps. Then run the binary:
 
 ```sh

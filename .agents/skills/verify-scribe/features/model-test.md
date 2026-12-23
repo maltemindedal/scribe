@@ -20,7 +20,9 @@ The ignored test `info_matches_the_ci_models` in the `cli` crate runs `scribe in
 
 The ignored test `dump_logits_runs_the_pinned_qwen3_q8_0_file` in the `cli` crate runs `scribe dump-logits` on Qwen3-0.6B-Q8_0 at 17 positions. It checks the top token of every position against llama.cpp, the names and shapes of the 479 tensors, and that an id outside the vocabulary is refused before anything is written. It needs about 1.3 GB of memory.
 
-Two more tests of that file, `qwen3_agrees_with_transformers_at_every_layer` and `qwen3_continues_a_prompt_as_transformers_does`, need what `cargo xtask reference` writes. `qwen3_q8_0_agrees_with_llama_cpp` and `qwen3_q8_0_continues_a_prompt_as_llama_cpp_does` hold for one platform. This mode skips all of these, and `test` lists them as ignored.
+The ignored test `stories260k_refuses_a_token_past_its_context` in the `model` crate fills the 128 positions of `stories260K.gguf` through a `Session`, and checks that one more token is refused.
+
+Two more tests in `crates/cli/tests/qwen3.rs`, `qwen3_agrees_with_transformers_at_every_layer` and `qwen3_continues_a_prompt_as_transformers_does`, need what `cargo xtask reference` writes, and so does `qwen3_has_the_same_bits_for_every_split` in the `model` crate. `qwen3_q8_0_agrees_with_llama_cpp` and `qwen3_q8_0_continues_a_prompt_as_llama_cpp_does` hold for one platform. This mode skips all of these, and `test` lists them as ignored.
 
 The ignored test `vocabularies_match_the_llama_cpp_goldens` in the `tokenizer` crate loads the vocabularies of Qwen3-0.6B and SmolLM2-135M. It compares where a text is cut at special tokens with every line of `tests/golden/tokenizer/<stem>.jsonl`, and the ids with the lines that need no pre-tokenizer. It also checks the stop tokens, the tokens that are never sampled, and the error for the two stories models.
 
@@ -36,12 +38,13 @@ The ignored test `vocabularies_match_the_llama_cpp_goldens` in the `tokenizer` c
 - `header-mutations` runs `seeded_header_mutations_do_not_panic`, which reports `ok`.
 - `stories260k-prefixes` runs `stories260k_every_header_prefix_is_an_error`, which reports `ok`.
 - `info-models` runs `info_matches_the_ci_models`, which reports `ok`.
+- `stories260k-context` runs `stories260k_refuses_a_token_past_its_context`, which reports `ok`.
 - `qwen3-q8_0` runs `dump_logits_runs_the_pinned_qwen3_q8_0_file`, which reports `ok`.
 - `tokenizer-goldens` runs `vocabularies_match_the_llama_cpp_goldens`, which reports `ok` and prints one `goldens model=` line per model with the number of lines compared.
 
 ## How to get to it (user POV)
 
-- Run the four `cargo test` commands in section 2 of `docs/guides/running-the-model-tests.md`.
+- Run the five `cargo test` commands in section 2 of `docs/guides/running-the-model-tests.md`.
 - To see the `rss ` lines, add `--nocapture` to the debug command.
 
 ## Driving it with verify.sh
@@ -50,7 +53,7 @@ Preconditions:
 
 - `verify.sh models` passed, so the four CI GGUF files are in the models directory.
 
-- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS owned_qwen3_holds_one_copy_of_the_file passes`, `PASS inspecting_qwen3_reads_only_the_header passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, `PASS info_matches_the_ci_models passes`, `PASS vocabularies_match_the_llama_cpp_goldens passes`, `PASS dump_logits_runs_the_pinned_qwen3_q8_0_file passes`, `PASS resident-set report in <mode> mode` for `mapped`, `owned` and `inspection`, and `PASS eager populate of the model file fails the resident-set check`.
+- **Run.** Run `verify.sh model-test`. The output shows `PASS parses_qwen3_0_6b_q8_0 passes`, `PASS tensor_bytes_over_every_qwen3_tensor_is_a_lookup passes`, `PASS open_qwen3_does_not_resident_the_file passes`, `PASS owned_qwen3_holds_one_copy_of_the_file passes`, `PASS inspecting_qwen3_reads_only_the_header passes`, `PASS card_matches_committed_goldens passes`, `PASS seeded_header_mutations_do_not_panic passes`, `PASS stories260k_every_header_prefix_is_an_error passes`, `PASS info_matches_the_ci_models passes`, `PASS stories260k_refuses_a_token_past_its_context passes`, `PASS vocabularies_match_the_llama_cpp_goldens passes`, `PASS dump_logits_runs_the_pinned_qwen3_q8_0_file passes`, `PASS resident-set report in <mode> mode` for `mapped`, `owned` and `inspection`, and `PASS eager populate of the model file fails the resident-set check`.
 - **Proof.** `model-test.stdout`, `model-test-mutation.stdout`, `model-test.rss`, and `model-test-eager.exit` in the artifacts directory. `model-test.rss` has the three `rss ` lines, one per mode. `model-test.unavailable` lists the checks that the platform cannot make. `model-test-eager.exit` is 101. The transcript must identify the failed resident test and the VmRSS growth assertion.
 
 ## Gotchas

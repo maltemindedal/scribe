@@ -5,6 +5,7 @@
 //! This crate is allowed to use `unsafe`. `mapfile` is the other crate.
 //! [`cast_blocks`] is the only `unsafe` operation here.
 
+pub mod attention;
 mod block;
 mod dequantize;
 mod expf;

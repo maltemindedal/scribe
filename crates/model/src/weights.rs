@@ -65,6 +65,20 @@ fn check_runnable(config: &ModelConfig, gguf: &Gguf) -> Result<()> {
     Ok(())
 }
 
+impl Layer {
+    fn matrices(&self) -> [&Matrix; 7] {
+        [
+            &self.attn_q,
+            &self.attn_k,
+            &self.attn_v,
+            &self.attn_output,
+            &self.ffn_gate,
+            &self.ffn_up,
+            &self.ffn_down,
+        ]
+    }
+}
+
 fn is_q8_0(matrix: &Matrix) -> bool {
     matches!(matrix, Matrix::Q8_0(_))
 }
@@ -75,6 +89,10 @@ impl Model {
     ///
     /// Q8_0 matrices keep their blocks and take what they take in the file. F16
     /// and BF16 are decoded, so they take 4 bytes per weight.
+    ///
+    /// It has no limit on memory. To refuse a model before its weights are
+    /// copied, call [`Budget::new`](crate::Budget::new) with
+    /// [`weight_bytes`](crate::weight_bytes) first.
     pub fn load(data: &[u8]) -> Result<Model> {
         let gguf = Gguf::parse(data)?;
         let config = ModelConfig::from_gguf(&gguf)?;
@@ -142,13 +160,24 @@ impl Model {
     /// Whether the pass applies a Q8_0 matrix. Looking up rows of a Q8_0
     /// embedding does not count, because it gives the same `f32` values.
     pub fn runs_q8_0(&self) -> bool {
-        let layer = |l: &Layer| {
-            let attention = [&l.attn_q, &l.attn_k, &l.attn_v, &l.attn_output];
-            let feed_forward = [&l.ffn_gate, &l.ffn_up, &l.ffn_down];
-            attention.into_iter().chain(feed_forward).any(is_q8_0)
-        };
         let output = self.output.as_ref().unwrap_or(&self.token_embd);
+        let layer = |l: &Layer| l.matrices().into_iter().any(is_q8_0);
         is_q8_0(output) || self.layers.iter().any(layer)
+    }
+
+    /// The bytes of the weights as they are held here, which
+    /// [`weight_bytes`](crate::weight_bytes) gives for the file.
+    pub fn weight_bytes(&self) -> u64 {
+        let floats = |v: &[f32]| size_of_val(v);
+        let layer = |l: &Layer| {
+            let matrices: usize = l.matrices().into_iter().map(Matrix::bytes).sum();
+            let heads = l.qk_norm.as_ref();
+            let heads = heads.map_or(0, |norm| floats(&norm.q) + floats(&norm.k));
+            matrices + floats(&l.attn_norm) + floats(&l.ffn_norm) + heads
+        };
+        let layers: usize = self.layers.iter().map(layer).sum();
+        let output = self.output.as_ref().map_or(0, Matrix::bytes);
+        (self.token_embd.bytes() + layers + floats(&self.output_norm) + output) as u64
     }
 
     pub fn config(&self) -> &ModelConfig {
