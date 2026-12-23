@@ -76,7 +76,7 @@ constrain:
 `gguf::Gguf::parse` takes a `&[u8]` and returns a structure that borrows from
 it. `GgufFile` owns the bytes of a file, parses them once, and keeps a tensor
 table for later lookups. `bytes` returns them so a caller can parse metadata
-once. The parser works in four passes over the header:
+once. The parser takes the header in four steps:
 
 1. **Header:** magic, version, tensor count, metadata count.
 2. **Metadata:** key-value pairs. Scalars are decoded; arrays are kept as
@@ -88,9 +88,12 @@ once. The parser works in four passes over the header:
    at the next multiple of the alignment. Tensors are packed in info order
    without gaps, and every tensor's data lies inside the input.
 
-Every count is checked against the remaining bytes before allocating, so a
-hostile file cannot make the parser allocate more than the input could
-describe. The parser is written against llama.cpp's `gguf.cpp` rather than
+Every count is checked against the remaining bytes and against a
+[limit](../reference/gguf-parser.md#limits) before allocating, so the memory and
+the work for a hostile header are bounded whatever the length of the file. The
+parser reads through a small internal trait, so bytes in memory and a file that is
+read piece by piece have the same rules
+([ADR 0007](decisions/0007-bounded-header-inspection.md)). The parser is written against llama.cpp's `gguf.cpp` rather than
 the GGUF spec prose, and the ggml type table is copied from `ggml.h`
 ([issue #7](https://github.com/maltemindedal/scribe/issues/7)). The full rule
 list is in the [GGUF parser reference](../reference/gguf-parser.md#validation-rules).
@@ -103,8 +106,8 @@ Three ways to open a file are kept apart:
   owns, up to a limit. This is the default, and `scribe dump-logits` uses it.
 - **Mapping weights:** `GgufFile::map` is an explicit choice, under the
   mapping's [file contract](../reference/gguf-parser.md#file-contract).
-- **Inspection:** `GgufHeader` reads only the header and gives no access to
-  weights. `scribe info` uses it.
+- **Inspection:** `GgufHeader` reads only the header, into memory that it owns,
+  and gives no access to weights. `scribe info` uses it.
 
 The [reference](../reference/gguf-parser.md#opening-a-file) compares the first
 two, and [ADR 0005](decisions/0005-owned-weight-storage.md) has the reasons.
@@ -176,7 +179,8 @@ in `crates/gguf/tests/golden/`. `tools/gguf_dump.py` regenerates one golden
 from a model file. The scalar dequantisers are compared with
 [gguf-py's results](../../crates/kernels/tests/golden/README.md) in the
 ordinary test run. `fuzz/` at the repository root is a cargo-fuzz target for
-`Gguf::parse`, the accessors of a parsed file and the header card. The
+`Gguf::parse`, the accessors of a parsed file, the header card, and
+`GgufHeader`, which has to agree with `Gguf::parse`. The
 workspace `exclude` list contains `fuzz` and `research`. Only the weekly
 workflow builds `fuzz`, and CI does not build `research`.
 
@@ -188,3 +192,4 @@ workflow builds `fuzz`, and CI does not build `research`.
 - [0004: Confine mmap to mapfile, and make open a safe function](decisions/0004-mapfile-and-safe-open.md)
 - [0005: Load weights into owned memory, with the mapping as an option](decisions/0005-owned-weight-storage.md)
 - [0006: Fix the summation order of Q8_0 products](decisions/0006-q8-0-summation-order.md) (decided, not built)
+- [0007: Read a header without mapping it, within limits](decisions/0007-bounded-header-inspection.md)

@@ -6,7 +6,8 @@
 //! [`Gguf::parse`] reads a GGUF v2/v3 header, metadata and tensor-info table
 //! from any byte slice, treating the input as hostile. [`GgufFile::open`]
 //! reads a file into memory and parses that, and [`GgufFile::map`] maps it
-//! instead. The parsing rules follow
+//! instead. [`GgufHeader`] reads only the header of a file. [`Limits`] bounds
+//! what a header may cost. The parsing rules follow
 //! `gguf.cpp` in llama.cpp b11576, the build pinned in `tools/llama.cpp/PIN`:
 //! every count is checked against the remaining bytes before anything is
 //! allocated, all offset arithmetic is checked, and tensor data must be laid
@@ -28,42 +29,57 @@
 pub mod card;
 mod error;
 mod ggml_type;
+mod header;
+mod limits;
 mod mmap;
+mod parser;
 mod value;
 
-use std::collections::HashSet;
+use std::collections::HashMap;
+
+use parser::MAX_DIMS;
 
 pub use error::{Error, ErrorKind, Result};
 pub use ggml_type::GgmlType;
-pub use mmap::{DEFAULT_MAX_FILE_LEN, GgufFile, GgufHeader, LoadOptions, MapOptions, Storage};
+pub use header::GgufHeader;
+pub use limits::Limits;
+pub use mmap::{DEFAULT_MAX_FILE_LEN, GgufFile, LoadOptions, MapOptions, Storage};
 pub use value::{Array, Strings, Value, ValueType};
 
-const MAGIC: [u8; 4] = *b"GGUF";
-/// llama.cpp's `GGUF_MAX_STRING_LENGTH`.
-const MAX_STRING_LEN: u64 = 1 << 30;
-/// llama.cpp's `GGUF_MAX_ARRAY_ELEMENTS`.
-const MAX_ARRAY_LEN: u64 = 1 << 30;
-/// ggml's `GGML_MAX_NAME`: names must be strictly shorter.
-const MAX_NAME_LEN: usize = 64;
-const MAX_DIMS: u32 = 4;
 /// Tensor-data alignment when `general.alignment` is absent.
 pub const DEFAULT_ALIGNMENT: u32 = 32;
 /// Metadata key that overrides [`DEFAULT_ALIGNMENT`].
 pub const ALIGNMENT_KEY: &str = "general.alignment";
 
-/// Smallest possible encoded KV pair: key length, a 1-byte key, type, 1-byte value.
-const MIN_KV_BYTES: usize = 8 + 1 + 4 + 1;
-/// Smallest possible tensor info: name length, n_dims, type, offset.
-const MIN_TENSOR_INFO_BYTES: usize = 8 + 4 + 4 + 8;
-
 /// A parsed GGUF file borrowing from its bytes.
-#[derive(Debug)]
+///
+/// It keeps the bytes it was parsed from, so the tensor methods cannot be
+/// given those of another file. One from [`GgufHeader::parsed`] has no tensor
+/// data. It describes the tensors, and those methods return
+/// [`ErrorKind::HeaderOnly`].
 pub struct Gguf<'a> {
     version: u32,
     kvs: Vec<(&'a str, Value<'a>)>,
+    kv_index: HashMap<&'a str, usize>,
     tensors: Vec<TensorInfo<'a>>,
+    tensor_index: HashMap<&'a str, usize>,
     alignment: u32,
     tensor_data_offset: u64,
+    /// The whole file, or `None` when only the header is there.
+    file: Option<&'a [u8]>,
+    limits: Limits,
+}
+
+impl std::fmt::Debug for Gguf<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Gguf")
+            .field("version", &self.version)
+            .field("kvs", &self.kvs.len())
+            .field("tensors", &self.tensors.len())
+            .field("tensor_data_offset", &self.tensor_data_offset)
+            .field("file_len", &self.file.map(<[u8]>::len))
+            .finish()
+    }
 }
 
 /// One entry of the tensor-info table.
@@ -97,14 +113,16 @@ impl TensorInfo<'_> {
 
 impl<'a> Gguf<'a> {
     /// Parses the header, metadata and tensor-info table of a GGUF file, and
-    /// checks that every tensor's data lies inside `data`.
+    /// checks that every tensor's data lies inside `data`, which is the whole
+    /// file. The default [`Limits`] apply.
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        Parser {
-            data,
-            pos: 0,
-            alignment_key_pos: 0,
-        }
-        .parse()
+        Self::parse_with(data, Limits::default())
+    }
+
+    /// [`parse`](Self::parse) with other [`Limits`].
+    pub fn parse_with(data: &'a [u8], limits: Limits) -> Result<Self> {
+        let mut src = data;
+        parser::parse(&mut src, limits)?.bind(data, Some(data), limits)
     }
 
     /// GGUF format version: 2 or 3.
@@ -114,7 +132,7 @@ impl<'a> Gguf<'a> {
 
     /// Looks up a metadata value by key.
     pub fn get(&self, key: &str) -> Option<Value<'a>> {
-        self.kvs.iter().find(|(k, _)| *k == key).map(|&(_, v)| v)
+        self.kv_index.get(key).map(|&i| self.kvs[i].1)
     }
 
     /// All metadata pairs in file order.
@@ -129,7 +147,7 @@ impl<'a> Gguf<'a> {
 
     /// Looks up a tensor info by name.
     pub fn tensor(&self, name: &str) -> Option<&TensorInfo<'a>> {
-        self.tensors.iter().find(|t| t.name == name)
+        self.tensor_index.get(name).map(|&i| &self.tensors[i])
     }
 
     /// Tensor-data alignment in bytes: `general.alignment`, or
@@ -143,28 +161,30 @@ impl<'a> Gguf<'a> {
         self.tensor_data_offset
     }
 
-    /// Bytes of the named tensor inside `data`.
-    ///
-    /// `data` must be the slice passed to [`parse`](Self::parse), or a slice
-    /// of the same file with the same prefix. The returned slice borrows
-    /// `data`. Nothing is copied.
-    pub fn tensor_bytes<'d>(&self, data: &'d [u8], name: &str) -> Result<&'d [u8]> {
-        let tensor = self.tensor(name).ok_or_else(|| Error {
+    fn named(&self, name: &str) -> Result<&TensorInfo<'a>> {
+        self.tensor(name).ok_or_else(|| Error {
             offset: 0,
             kind: ErrorKind::UnknownTensor {
                 name: name.to_owned(),
             },
+        })
+    }
+
+    /// Bytes of the named tensor. Nothing is copied.
+    ///
+    /// Fails when the tensor is missing, and with [`ErrorKind::HeaderOnly`]
+    /// for a value from [`GgufHeader::parsed`].
+    pub fn tensor_bytes(&self, name: &str) -> Result<&'a [u8]> {
+        let tensor = self.named(name)?;
+        let file = self.file.ok_or_else(|| Error {
+            offset: 0,
+            kind: ErrorKind::HeaderOnly {
+                name: name.to_owned(),
+            },
         })?;
-        let start = self
-            .tensor_data_offset
-            .checked_add(tensor.offset)
-            .ok_or_else(|| Error {
-                offset: 0,
-                kind: ErrorKind::TensorDataOutOfBounds {
-                    name: name.to_owned(),
-                },
-            })?;
-        slice_range(data, start, tensor.size).ok_or_else(|| Error {
+        // `parse` checked that this is inside the file.
+        let start = self.tensor_data_offset.saturating_add(tensor.offset);
+        slice_range(file, start, tensor.size).ok_or_else(|| Error {
             offset: start,
             kind: ErrorKind::TensorDataOutOfBounds {
                 name: name.to_owned(),
@@ -174,24 +194,11 @@ impl<'a> Gguf<'a> {
 
     /// Blocks of the named tensor.
     ///
-    /// Fails when the tensor is missing, when its ggml type is not `B`, or
-    /// when the byte length is not a multiple of the block size.
-    pub fn tensor_blocks<'d, B: kernels::Block>(
-        &self,
-        data: &'d [u8],
-        name: &str,
-    ) -> Result<&'d [B]> {
-        let actual = self
-            .tensor(name)
-            .ok_or_else(|| Error {
-                offset: 0,
-                kind: ErrorKind::UnknownTensor {
-                    name: name.to_owned(),
-                },
-            })?
-            .ggml_type;
-        let bytes = self.tensor_bytes(data, name)?;
-        view_blocks(name, actual, bytes)
+    /// Fails like [`tensor_bytes`](Self::tensor_bytes), when the ggml type is
+    /// not `B`, or when the byte length is not a multiple of the block size.
+    pub fn tensor_blocks<B: kernels::Block>(&self, name: &str) -> Result<&'a [B]> {
+        let bytes = self.tensor_bytes(name)?;
+        view_blocks(name, self.named(name)?.ggml_type, bytes)
     }
 
     /// Bytes of `output.weight`, or of `token_embd.weight` when the file has
@@ -199,13 +206,13 @@ impl<'a> Gguf<'a> {
     ///
     /// The fallback is the tied-embedding case. The slice is the tensor's
     /// own bytes.
-    pub fn output_weight<'d>(&self, data: &'d [u8]) -> Result<&'d [u8]> {
+    pub fn output_weight(&self) -> Result<&'a [u8]> {
         let name = if self.tensor("output.weight").is_some() {
             "output.weight"
         } else {
             "token_embd.weight"
         };
-        self.tensor_bytes(data, name)
+        self.tensor_bytes(name)
     }
 
     /// Tensor types in this file that Scribe cannot load yet.
@@ -261,452 +268,4 @@ fn slice_range(data: &[u8], start: u64, len: u64) -> Option<&[u8]> {
     let len = usize::try_from(len).ok()?;
     let end = start.checked_add(len)?;
     data.get(start..end)
-}
-
-/// Never reserve more than this many entries up front: counts are bounded by
-/// the minimum encoding size, but decoded entries are larger than that.
-const MAX_PREALLOC: usize = 1024;
-
-/// The only way to preallocate a `Vec` from a count read out of a file.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one capped Vec::with_capacity"
-)]
-pub(crate) fn capped_vec<T>(n: usize) -> Vec<T> {
-    Vec::with_capacity(n.min(MAX_PREALLOC))
-}
-
-/// The only way to preallocate a `HashSet` from a count read out of a file.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the one capped HashSet::with_capacity"
-)]
-pub(crate) fn capped_set<T>(n: usize) -> HashSet<T> {
-    HashSet::with_capacity(n.min(MAX_PREALLOC))
-}
-
-fn err_at(pos: usize, kind: ErrorKind) -> Error {
-    Error {
-        offset: pos as u64,
-        kind,
-    }
-}
-
-struct Parser<'a> {
-    data: &'a [u8],
-    pos: usize,
-    /// Where the `general.alignment` pair starts, for error offsets.
-    alignment_key_pos: usize,
-}
-
-impl<'a> Parser<'a> {
-    fn err(&self, kind: ErrorKind) -> Error {
-        err_at(self.pos, kind)
-    }
-
-    fn remaining(&self) -> usize {
-        self.data.len() - self.pos
-    }
-
-    fn take(&mut self, n: u64, field: &'static str) -> Result<&'a [u8]> {
-        let available = self.remaining() as u64;
-        if n > available {
-            return Err(self.err(ErrorKind::Truncated {
-                field,
-                needed: n - available,
-            }));
-        }
-        let n = n as usize; // n <= remaining, so it fits.
-        let bytes = &self.data[self.pos..self.pos + n];
-        self.pos += n;
-        Ok(bytes)
-    }
-
-    #[expect(clippy::expect_used, reason = "take returned exactly N bytes")]
-    fn array<const N: usize>(&mut self, field: &'static str) -> Result<[u8; N]> {
-        let bytes = self.take(N as u64, field)?;
-        Ok(bytes.try_into().expect("take returned N bytes"))
-    }
-
-    fn u32(&mut self, field: &'static str) -> Result<u32> {
-        self.array(field).map(u32::from_le_bytes)
-    }
-
-    fn u64(&mut self, field: &'static str) -> Result<u64> {
-        self.array(field).map(u64::from_le_bytes)
-    }
-
-    /// Reads a length-prefixed UTF-8 string.
-    fn string(&mut self, field: &'static str) -> Result<&'a str> {
-        let start = self.pos;
-        let len = self.u64(field)?;
-        if len > MAX_STRING_LEN {
-            return Err(err_at(start, ErrorKind::StringTooLong { field, len }));
-        }
-        let bytes = self.take(len, field)?;
-        std::str::from_utf8(bytes).map_err(|e| Error {
-            offset: (self.pos - bytes.len() + e.valid_up_to()) as u64,
-            kind: ErrorKind::InvalidUtf8 { field },
-        })
-    }
-
-    /// Fails if `name`, the string just read, contains a NUL byte. llama.cpp
-    /// b11576 looks names up as C strings, so it would cut the name there.
-    fn check_no_nul(&self, name: &str, field: &'static str) -> Result<()> {
-        match name.bytes().position(|b| b == 0) {
-            Some(i) => Err(err_at(
-                self.pos - name.len() + i,
-                ErrorKind::ContainsNul { field },
-            )),
-            None => Ok(()),
-        }
-    }
-
-    /// Fails if `count` items of at least `min_bytes` each cannot fit in the
-    /// remaining input. Called before every count-driven allocation.
-    /// `at` is where the count itself was read.
-    fn check_count(
-        &self,
-        count: u64,
-        min_bytes: usize,
-        field: &'static str,
-        at: usize,
-    ) -> Result<usize> {
-        let max = (self.remaining() / min_bytes) as u64;
-        if count > max {
-            return Err(err_at(at, ErrorKind::CountTooLarge { field, count }));
-        }
-        Ok(count as usize)
-    }
-
-    fn parse(mut self) -> Result<Gguf<'a>> {
-        let magic: [u8; 4] = self.array("header.magic")?;
-        if magic != MAGIC {
-            return Err(err_at(0, ErrorKind::BadMagic(magic)));
-        }
-        let version = self.u32("header.version")?;
-        if version & 0xFFFF == 0 && version != 0 {
-            return Err(err_at(self.pos - 4, ErrorKind::BigEndian));
-        }
-        if !(2..=3).contains(&version) {
-            return Err(err_at(self.pos - 4, ErrorKind::UnsupportedVersion(version)));
-        }
-        let n_tensors = self.u64("header.tensor_count")?;
-        let n_kv = self.u64("header.kv_count")?;
-
-        let kvs = self.parse_kvs(n_kv)?;
-        let alignment = match kvs.iter().find(|(k, _)| *k == ALIGNMENT_KEY) {
-            None => DEFAULT_ALIGNMENT,
-            Some((_, Value::U32(a))) if a.is_power_of_two() => *a,
-            Some((_, Value::U32(a))) => {
-                return Err(err_at(self.alignment_key_pos, ErrorKind::BadAlignment(*a)));
-            }
-            Some(_) => {
-                return Err(err_at(
-                    self.alignment_key_pos,
-                    ErrorKind::AlignmentWrongType,
-                ));
-            }
-        };
-
-        let (tensors, offset_fields) = self.parse_tensor_infos(n_tensors)?;
-
-        // The blob starts at the next multiple of the alignment (only when
-        // there are tensors, as in llama.cpp).
-        let mut tensor_data_offset = self.pos as u64;
-        if !tensors.is_empty() {
-            tensor_data_offset = tensor_data_offset.next_multiple_of(alignment.into());
-            if tensor_data_offset > self.data.len() as u64 {
-                return Err(self.err(ErrorKind::Truncated {
-                    field: "data.padding",
-                    needed: tensor_data_offset - self.data.len() as u64,
-                }));
-            }
-        }
-
-        self.check_tensor_layout(&tensors, &offset_fields, alignment, tensor_data_offset)?;
-
-        Ok(Gguf {
-            version,
-            kvs,
-            tensors,
-            alignment,
-            tensor_data_offset,
-        })
-    }
-
-    fn parse_kvs(&mut self, n_kv: u64) -> Result<Vec<(&'a str, Value<'a>)>> {
-        let n = self.check_count(n_kv, MIN_KV_BYTES, "header.kv_count", 16)?;
-        let mut kvs = capped_vec(n);
-        let mut seen = capped_set(n);
-        for _ in 0..n {
-            let key_pos = self.pos;
-            let key = self.string("kv.key")?;
-            if key.is_empty() {
-                return Err(err_at(key_pos, ErrorKind::EmptyKey));
-            }
-            self.check_no_nul(key, "kv.key")?;
-            if !seen.insert(key) {
-                return Err(err_at(key_pos, ErrorKind::DuplicateKey(key.to_owned())));
-            }
-            let ty = self.value_type(key)?;
-            let value = self.value(key, ty)?;
-            if key == ALIGNMENT_KEY {
-                self.alignment_key_pos = key_pos;
-            }
-            kvs.push((key, value));
-        }
-        Ok(kvs)
-    }
-
-    fn value_type(&mut self, key: &str) -> Result<ValueType> {
-        let id = self.u32("kv.type")?;
-        ValueType::from_id(id).ok_or_else(|| Error {
-            offset: self.pos as u64 - 4,
-            kind: ErrorKind::InvalidValueType {
-                key: key.to_owned(),
-                type_id: id,
-            },
-        })
-    }
-
-    fn value(&mut self, key: &str, ty: ValueType) -> Result<Value<'a>> {
-        use ValueType as T;
-        let field = "kv.value";
-        Ok(match ty {
-            T::U8 => Value::U8(u8::from_le_bytes(self.array(field)?)),
-            T::I8 => Value::I8(i8::from_le_bytes(self.array(field)?)),
-            T::U16 => Value::U16(u16::from_le_bytes(self.array(field)?)),
-            T::I16 => Value::I16(i16::from_le_bytes(self.array(field)?)),
-            T::U32 => Value::U32(u32::from_le_bytes(self.array(field)?)),
-            T::I32 => Value::I32(i32::from_le_bytes(self.array(field)?)),
-            T::F32 => Value::F32(f32::from_le_bytes(self.array(field)?)),
-            T::U64 => Value::U64(u64::from_le_bytes(self.array(field)?)),
-            T::I64 => Value::I64(i64::from_le_bytes(self.array(field)?)),
-            T::F64 => Value::F64(f64::from_le_bytes(self.array(field)?)),
-            T::Bool => {
-                let [b] = self.array(field)?;
-                self.check_bool(key, b, self.pos - 1)?;
-                Value::Bool(b == 1)
-            }
-            T::String => Value::String(self.string(field)?),
-            T::Array => Value::Array(self.array_value(key)?),
-        })
-    }
-
-    fn check_bool(&self, key: &str, byte: u8, at: usize) -> Result<()> {
-        if byte > 1 {
-            return Err(Error {
-                offset: at as u64,
-                kind: ErrorKind::InvalidBool {
-                    key: key.to_owned(),
-                    byte,
-                },
-            });
-        }
-        Ok(())
-    }
-
-    fn array_value(&mut self, key: &str) -> Result<Array<'a>> {
-        let elem = self.value_type(key)?;
-        if elem == ValueType::Array {
-            return Err(err_at(
-                self.pos - 4,
-                ErrorKind::NestedArray {
-                    key: key.to_owned(),
-                },
-            ));
-        }
-        let len = self.u64("kv.array_len")?;
-        if len > MAX_ARRAY_LEN {
-            return Err(err_at(
-                self.pos - 8,
-                ErrorKind::ArrayTooLong {
-                    key: key.to_owned(),
-                    len,
-                },
-            ));
-        }
-        let start = self.pos;
-        match elem.fixed_size() {
-            Some(width) => {
-                // len <= 2^30 and width <= 8, so this cannot overflow.
-                let bytes = self.take(len * width as u64, "kv.array_data")?;
-                if elem == ValueType::Bool {
-                    for (i, &b) in bytes.iter().enumerate() {
-                        self.check_bool(key, b, start + i)?;
-                    }
-                }
-            }
-            None => {
-                // Every string needs at least its 8-byte length prefix.
-                self.check_count(len, 8, "kv.array_len", start - 8)?;
-                for _ in 0..len {
-                    self.string("kv.array_string")?;
-                }
-            }
-        }
-        Ok(Array {
-            elem,
-            len,
-            bytes: &self.data[start..self.pos],
-        })
-    }
-
-    /// Returns the infos and, for error reporting, where each offset field is.
-    fn parse_tensor_infos(&mut self, n_tensors: u64) -> Result<(Vec<TensorInfo<'a>>, Vec<usize>)> {
-        let n = self.check_count(n_tensors, MIN_TENSOR_INFO_BYTES, "header.tensor_count", 8)?;
-        let mut tensors = capped_vec(n);
-        let mut offset_fields = capped_vec(n);
-        let mut seen = capped_set(n);
-        for _ in 0..n {
-            let name_pos = self.pos;
-            let name = self.string("tensor.name")?;
-            self.check_no_nul(name, "tensor.name")?;
-            if name.len() >= MAX_NAME_LEN {
-                return Err(err_at(
-                    name_pos,
-                    ErrorKind::TensorNameTooLong {
-                        name: name.to_owned(),
-                    },
-                ));
-            }
-            if !seen.insert(name) {
-                return Err(err_at(
-                    name_pos,
-                    ErrorKind::DuplicateTensorName(name.to_owned()),
-                ));
-            }
-
-            let n_dims = self.u32("tensor.n_dims")?;
-            if n_dims > MAX_DIMS {
-                return Err(err_at(
-                    self.pos - 4,
-                    ErrorKind::TooManyDims {
-                        name: name.to_owned(),
-                        n_dims,
-                    },
-                ));
-            }
-            let mut ne = [1u64; MAX_DIMS as usize];
-            for d in ne.iter_mut().take(n_dims as usize) {
-                *d = self.u64("tensor.dims")?;
-                if *d > i64::MAX as u64 {
-                    return Err(err_at(
-                        self.pos - 8,
-                        ErrorKind::DimOutOfRange {
-                            name: name.to_owned(),
-                            dim: *d,
-                        },
-                    ));
-                }
-            }
-            let shape_overflow = || ErrorKind::ShapeOverflow {
-                name: name.to_owned(),
-            };
-            let n_elements = ne
-                .iter()
-                .try_fold(1u64, |acc, &d| acc.checked_mul(d))
-                .filter(|&n| n <= i64::MAX as u64)
-                .ok_or_else(|| self.err(shape_overflow()))?;
-
-            let type_id = self.u32("tensor.type")?;
-            let ggml_type = GgmlType::from_id(type_id).ok_or_else(|| Error {
-                offset: self.pos as u64 - 4,
-                kind: ErrorKind::UnknownGgmlType {
-                    name: name.to_owned(),
-                    type_id,
-                },
-            })?;
-            let block_size = ggml_type.block_size();
-            if ne[0] % block_size != 0 {
-                return Err(err_at(
-                    self.pos - 4,
-                    ErrorKind::RowNotBlockAligned {
-                        name: name.to_owned(),
-                        ne0: ne[0],
-                        block_size,
-                    },
-                ));
-            }
-            let size = (n_elements / block_size)
-                .checked_mul(ggml_type.type_size())
-                .ok_or_else(|| self.err(shape_overflow()))?;
-
-            offset_fields.push(self.pos);
-            let offset = self.u64("tensor.offset")?;
-            tensors.push(TensorInfo {
-                name,
-                n_dims,
-                ne,
-                ggml_type,
-                offset,
-                size,
-            });
-        }
-        Ok((tensors, offset_fields))
-    }
-
-    /// Checks that tensors are packed in info order, each starting at the
-    /// previous end rounded up to the alignment, and that all data is in bounds.
-    fn check_tensor_layout(
-        &self,
-        tensors: &[TensorInfo<'a>],
-        offset_fields: &[usize],
-        alignment: u32,
-        data_offset: u64,
-    ) -> Result<()> {
-        let file_len = self.data.len() as u64;
-        let mut expected = 0u64;
-        for (t, &at) in tensors.iter().zip(offset_fields) {
-            if t.offset != expected {
-                return Err(err_at(
-                    at,
-                    ErrorKind::TensorOffsetMismatch {
-                        name: t.name.to_owned(),
-                        offset: t.offset,
-                        expected,
-                    },
-                ));
-            }
-            let end = data_offset
-                .checked_add(t.offset)
-                .and_then(|start| start.checked_add(t.size));
-            if end.is_none_or(|end| end > file_len) {
-                return Err(err_at(
-                    at,
-                    ErrorKind::TensorDataOutOfBounds {
-                        name: t.name.to_owned(),
-                    },
-                ));
-            }
-            expected = t
-                .size
-                .checked_next_multiple_of(alignment.into())
-                .and_then(|padded| expected.checked_add(padded))
-                .ok_or_else(|| {
-                    err_at(
-                        at,
-                        ErrorKind::ShapeOverflow {
-                            name: t.name.to_owned(),
-                        },
-                    )
-                })?;
-        }
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn preallocation_is_capped() {
-        const COUNT: usize = 1 << 20;
-        let vec = capped_vec::<u8>(COUNT).capacity();
-        assert!(vec < COUNT, "capped_vec reserved {vec} entries");
-        let set = capped_set::<u8>(COUNT).capacity();
-        assert!(set < COUNT, "capped_set reserved {set} entries");
-    }
 }

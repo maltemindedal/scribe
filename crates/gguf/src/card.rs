@@ -1,6 +1,7 @@
 use std::fmt;
 
-use crate::{Array, GgmlType, Gguf, Value, ValueType};
+use crate::limits::{At, Budget};
+use crate::{Array, Error, GgmlType, Gguf, Limits, Result, Value, ValueType};
 
 const HEAD: usize = 4;
 const WITNESS_MAGIC: &[u8; 4] = b"SWR1";
@@ -9,33 +10,58 @@ const MIN_TENSOR_RECORD: usize = 8 + 8 + 4 + 8;
 
 /// JSON header card for `model`.
 ///
-/// The text is not the `scribe info` command.
-pub fn to_json(model: &Gguf<'_>) -> String {
-    write_json(&project(parts_from_gguf(model)))
+/// The text is not the `scribe info` command. It fails when it would be longer
+/// than the [`Limits::max_card_len`] that `model` was parsed with.
+pub fn to_json(model: &Gguf<'_>) -> Result<String> {
+    write_json(&project(parts_from_gguf(model)?), &model.limits)
 }
 
 /// JSON header card for an `SWR1` witness.
 ///
 /// The same writer as [`to_json`]. A short or malformed buffer is an error.
-pub fn json_from_witness(bytes: &[u8]) -> Result<String, WitnessError> {
-    Ok(write_json(&project(parts_from_witness(bytes)?)))
+/// The default [`Limits`] apply, as they do to a header.
+pub fn json_from_witness(bytes: &[u8]) -> std::result::Result<String, WitnessError> {
+    json_from_witness_with(bytes, Limits::default())
+}
+
+/// [`json_from_witness`] with other [`Limits`].
+pub fn json_from_witness_with(
+    bytes: &[u8],
+    limits: Limits,
+) -> std::result::Result<String, WitnessError> {
+    let card = project(parts_from_witness(bytes, limits)?);
+    Ok(write_json(&card, &limits)?)
 }
 
 /// A witness blob [`json_from_witness`] rejected.
-#[derive(Debug)]
-pub struct WitnessError {
-    reason: &'static str,
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WitnessError {
+    /// The blob is not a valid witness.
+    Invalid { reason: &'static str },
+    /// The witness or its card goes over a limit, or there is no memory for
+    /// it. The offset in the error is one in the witness, and 0 for the card.
+    Limit(Error),
 }
 
 impl WitnessError {
     fn new(reason: &'static str) -> Self {
-        Self { reason }
+        Self::Invalid { reason }
+    }
+}
+
+impl From<Error> for WitnessError {
+    fn from(err: Error) -> Self {
+        Self::Limit(err)
     }
 }
 
 impl fmt::Display for WitnessError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "invalid witness: {}", self.reason)
+        match self {
+            Self::Invalid { reason } => write!(f, "invalid witness: {reason}"),
+            Self::Limit(err) => err.fmt(f),
+        }
     }
 }
 
@@ -57,8 +83,9 @@ enum ScalarKind {
     String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum Scalar {
+/// Texts are borrowed from the header or the witness.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Scalar<'a> {
     U8(u8),
     I8(i8),
     U16(u16),
@@ -70,48 +97,48 @@ enum Scalar {
     F32Bits(u32),
     F64Bits(u64),
     Bool(bool),
-    String(String),
+    String(&'a str),
 }
 
 #[derive(Clone, Debug)]
-enum MetaBody {
-    Scalar(Scalar),
+enum MetaBody<'a> {
+    Scalar(Scalar<'a>),
     Array {
         elem: ScalarKind,
         len: u64,
-        head: Vec<Scalar>,
+        head: Vec<Scalar<'a>>,
         digest: u64,
     },
 }
 
 #[derive(Clone, Debug)]
-struct Meta {
-    key: String,
-    body: MetaBody,
+struct Meta<'a> {
+    key: &'a str,
+    body: MetaBody<'a>,
 }
 
 #[derive(Clone, Debug)]
-struct TensorCard {
-    name: String,
+struct TensorCard<'a> {
+    name: &'a str,
     dims: Vec<u64>,
     ggml_type: GgmlType,
     offset: u64,
 }
 
 #[derive(Clone, Debug)]
-struct Card {
+struct Card<'a> {
     version: u32,
     alignment: u32,
     tensor_data_offset: u64,
-    metadata: Vec<Meta>,
-    tensors: Vec<TensorCard>,
+    metadata: Vec<Meta<'a>>,
+    tensors: Vec<TensorCard<'a>>,
 }
 
 fn head_len(len: u64) -> usize {
     usize::try_from(len).unwrap_or(HEAD).min(HEAD)
 }
 
-fn project(mut card: Card) -> Card {
+fn project(mut card: Card<'_>) -> Card<'_> {
     for meta in &mut card.metadata {
         if let MetaBody::Array {
             elem, len, head, ..
@@ -130,35 +157,36 @@ fn project(mut card: Card) -> Card {
     card
 }
 
-fn parts_from_gguf(model: &Gguf<'_>) -> Card {
-    let metadata = model
-        .kvs()
-        .iter()
-        .map(|(key, value)| Meta {
-            key: (*key).to_owned(),
-            body: meta_body(*value),
-        })
-        .collect();
-    let tensors = model
-        .tensors()
-        .iter()
-        .map(|tensor| TensorCard {
-            name: tensor.name.to_owned(),
+fn parts_from_gguf<'a>(model: &Gguf<'a>) -> Result<Card<'a>> {
+    let at = At {
+        field: "card",
+        offset: 0,
+    };
+    let mut metadata = Vec::new();
+    for &(key, value) in model.kvs() {
+        let body = meta_body(value);
+        at.push(&mut metadata, Meta { key, body })?;
+    }
+    let mut tensors = Vec::new();
+    for tensor in model.tensors() {
+        let tensor = TensorCard {
+            name: tensor.name,
             dims: tensor.dims().to_vec(),
             ggml_type: tensor.ggml_type,
             offset: tensor.offset,
-        })
-        .collect();
-    Card {
+        };
+        at.push(&mut tensors, tensor)?;
+    }
+    Ok(Card {
         version: model.version(),
         alignment: model.alignment(),
         tensor_data_offset: model.tensor_data_offset(),
         metadata,
         tensors,
-    }
+    })
 }
 
-fn meta_body(value: Value<'_>) -> MetaBody {
+fn meta_body(value: Value<'_>) -> MetaBody<'_> {
     MetaBody::Scalar(match value {
         Value::U8(v) => Scalar::U8(v),
         Value::I8(v) => Scalar::I8(v),
@@ -171,7 +199,7 @@ fn meta_body(value: Value<'_>) -> MetaBody {
         Value::F32(v) => Scalar::F32Bits(v.to_bits()),
         Value::F64(v) => Scalar::F64Bits(v.to_bits()),
         Value::Bool(v) => Scalar::Bool(v),
-        Value::String(v) => Scalar::String(v.to_owned()),
+        Value::String(v) => Scalar::String(v),
         Value::Array(array) => {
             return MetaBody::Array {
                 elem: kind_of(array.elem_type()),
@@ -187,7 +215,7 @@ fn meta_body(value: Value<'_>) -> MetaBody {
     clippy::unwrap_used,
     reason = "each arm matches elem_type, so its typed accessor is Some"
 )]
-fn array_head(array: Array<'_>) -> Vec<Scalar> {
+fn array_head(array: Array<'_>) -> Vec<Scalar<'_>> {
     let n = head_len(array.len());
     match array.elem_type() {
         ValueType::U8 => array.u8s().unwrap().take(n).map(Scalar::U8).collect(),
@@ -215,7 +243,7 @@ fn array_head(array: Array<'_>) -> Vec<Scalar> {
             .strings()
             .unwrap()
             .take(n)
-            .map(|s| Scalar::String(s.to_owned()))
+            .map(Scalar::String)
             .collect(),
         #[expect(
             clippy::unreachable,
@@ -346,7 +374,7 @@ fn kind_of(ty: ValueType) -> ScalarKind {
     }
 }
 
-fn scalar_kind(scalar: &Scalar) -> ScalarKind {
+fn scalar_kind(scalar: &Scalar<'_>) -> ScalarKind {
     match scalar {
         Scalar::U8(_) => ScalarKind::U8,
         Scalar::I8(_) => ScalarKind::I8,
@@ -380,12 +408,55 @@ fn kind_ty(kind: ScalarKind) -> ValueType {
     }
 }
 
-fn scalar_ty(scalar: &Scalar) -> ValueType {
+fn scalar_ty(scalar: &Scalar<'_>) -> ValueType {
     kind_ty(scalar_kind(scalar))
 }
 
-fn write_json(card: &Card) -> String {
-    let mut out = String::new();
+/// The text of a card, which stops growing at a limit.
+struct Text {
+    text: String,
+    /// The length of the card so far, also of the part that is not kept.
+    len: u64,
+    max: u64,
+    out_of_memory: bool,
+}
+
+impl Text {
+    fn push_str(&mut self, part: &str) {
+        self.len += part.len() as u64;
+        if self.len > self.max || self.out_of_memory {
+            return;
+        }
+        match self.text.try_reserve(part.len()) {
+            Ok(()) => self.text.push_str(part),
+            Err(_) => self.out_of_memory = true,
+        }
+    }
+
+    fn push(&mut self, c: char) {
+        self.push_str(c.encode_utf8(&mut [0; 4]));
+    }
+
+    fn finish(self) -> Result<String> {
+        let at = At {
+            field: "card",
+            offset: 0,
+        };
+        at.check(self.len, "max_card_len", self.max)?;
+        match self.out_of_memory {
+            true => Err(at.out_of_memory()),
+            false => Ok(self.text),
+        }
+    }
+}
+
+fn write_json(card: &Card<'_>, limits: &Limits) -> Result<String> {
+    let mut out = Text {
+        text: String::new(),
+        len: 0,
+        max: limits.max_card_len,
+        out_of_memory: false,
+    };
     out.push_str("{\n");
     write_key(&mut out, 1, "version");
     push_dec(&mut out, card.version);
@@ -407,13 +478,13 @@ fn write_json(card: &Card) -> String {
     });
     end_field(&mut out, false);
     out.push_str("}\n");
-    out
+    out.finish()
 }
 
-fn write_meta(out: &mut String, meta: &Meta) {
+fn write_meta(out: &mut Text, meta: &Meta<'_>) {
     out.push_str("{\n");
     write_key(out, 3, "key");
-    push_json_string(out, &meta.key);
+    push_json_string(out, meta.key);
     end_field(out, true);
     match &meta.body {
         MetaBody::Scalar(scalar) => {
@@ -451,10 +522,10 @@ fn write_meta(out: &mut String, meta: &Meta) {
     out.push('}');
 }
 
-fn write_tensor(out: &mut String, tensor: &TensorCard) {
+fn write_tensor(out: &mut Text, tensor: &TensorCard<'_>) {
     out.push_str("{\n");
     write_key(out, 3, "name");
-    push_json_string(out, &tensor.name);
+    push_json_string(out, tensor.name);
     end_field(out, true);
     write_key(out, 3, "dims");
     write_array(out, 3, tensor.dims.len(), |out, i| {
@@ -471,12 +542,7 @@ fn write_tensor(out: &mut String, tensor: &TensorCard) {
     out.push('}');
 }
 
-fn write_array(
-    out: &mut String,
-    level: usize,
-    len: usize,
-    mut item: impl FnMut(&mut String, usize),
-) {
+fn write_array(out: &mut Text, level: usize, len: usize, mut item: impl FnMut(&mut Text, usize)) {
     if len == 0 {
         out.push_str("[]");
         return;
@@ -494,7 +560,7 @@ fn write_array(
     out.push(']');
 }
 
-fn write_scalar(out: &mut String, scalar: &Scalar) {
+fn write_scalar(out: &mut Text, scalar: &Scalar<'_>) {
     match *scalar {
         Scalar::U8(v) => push_dec(out, v),
         Scalar::I8(v) => push_dec(out, v),
@@ -508,21 +574,21 @@ fn write_scalar(out: &mut String, scalar: &Scalar) {
         Scalar::F64Bits(bits) => push_json_string(out, &format!("{bits:016x}")),
         Scalar::Bool(true) => out.push_str("true"),
         Scalar::Bool(false) => out.push_str("false"),
-        Scalar::String(ref text) => push_json_string(out, text),
+        Scalar::String(text) => push_json_string(out, text),
     }
 }
 
-fn push_dec(out: &mut String, value: impl fmt::Display) {
+fn push_dec(out: &mut Text, value: impl fmt::Display) {
     out.push_str(&value.to_string());
 }
 
-fn push_quoted_dec(out: &mut String, value: impl fmt::Display) {
+fn push_quoted_dec(out: &mut Text, value: impl fmt::Display) {
     out.push('"');
     push_dec(out, value);
     out.push('"');
 }
 
-fn push_json_string(out: &mut String, text: &str) {
+fn push_json_string(out: &mut Text, text: &str) {
     out.push('"');
     for ch in text.chars() {
         match ch {
@@ -540,28 +606,31 @@ fn push_json_string(out: &mut String, text: &str) {
     out.push('"');
 }
 
-fn write_key(out: &mut String, level: usize, key: &str) {
+fn write_key(out: &mut Text, level: usize, key: &str) {
     indent(out, level);
     push_json_string(out, key);
     out.push_str(": ");
 }
 
-fn end_field(out: &mut String, comma: bool) {
+fn end_field(out: &mut Text, comma: bool) {
     if comma {
         out.push(',');
     }
     out.push('\n');
 }
 
-fn indent(out: &mut String, level: usize) {
+fn indent(out: &mut Text, level: usize) {
     for _ in 0..level {
         out.push_str("  ");
     }
 }
 
+type WitnessResult<T> = std::result::Result<T, WitnessError>;
+
 struct WitnessCursor<'a> {
     data: &'a [u8],
     pos: usize,
+    budget: Budget,
 }
 
 impl<'a> WitnessCursor<'a> {
@@ -569,7 +638,7 @@ impl<'a> WitnessCursor<'a> {
         self.data.len() - self.pos
     }
 
-    fn take(&mut self, n: usize) -> Result<&'a [u8], WitnessError> {
+    fn take(&mut self, n: usize) -> WitnessResult<&'a [u8]> {
         if self.rest() < n {
             return Err(WitnessError::new("truncated"));
         }
@@ -579,20 +648,20 @@ impl<'a> WitnessCursor<'a> {
     }
 
     #[expect(clippy::unwrap_used, reason = "take returned exactly N bytes")]
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], WitnessError> {
+    fn array<const N: usize>(&mut self) -> WitnessResult<[u8; N]> {
         let bytes = self.take(N)?;
         Ok(bytes.try_into().unwrap())
     }
 
-    fn u32(&mut self) -> Result<u32, WitnessError> {
+    fn u32(&mut self) -> WitnessResult<u32> {
         self.array().map(u32::from_le_bytes)
     }
 
-    fn u64(&mut self) -> Result<u64, WitnessError> {
+    fn u64(&mut self) -> WitnessResult<u64> {
         self.array().map(u64::from_le_bytes)
     }
 
-    fn fits(&self, count: u64, min_each: usize) -> Result<(), WitnessError> {
+    fn fits(&self, count: u64, min_each: usize) -> WitnessResult<()> {
         let max = (self.rest() / min_each) as u64;
         if count > max {
             Err(WitnessError::new("truncated"))
@@ -601,22 +670,34 @@ impl<'a> WitnessCursor<'a> {
         }
     }
 
-    fn utf8(&mut self) -> Result<String, WitnessError> {
+    /// The place `back` bytes before the cursor, for a limit error.
+    fn at(&self, field: &'static str, back: usize) -> At {
+        At {
+            field,
+            offset: (self.pos - back) as u64,
+        }
+    }
+
+    fn utf8(&mut self) -> WitnessResult<&'a str> {
         let len = self.u64()?;
         let n = usize::try_from(len).map_err(|_| WitnessError::new("truncated"))?;
         if n > self.rest() {
             return Err(WitnessError::new("truncated"));
         }
+        self.budget.string(len, self.at("witness.string", 8))?;
         let bytes = self.take(n)?;
-        String::from_utf8(bytes.to_vec()).map_err(|_| WitnessError::new("invalid utf-8"))
+        std::str::from_utf8(bytes).map_err(|_| WitnessError::new("invalid utf-8"))
     }
 }
 
-fn parts_from_witness(bytes: &[u8]) -> Result<Card, WitnessError> {
+fn parts_from_witness(bytes: &[u8], limits: Limits) -> WitnessResult<Card<'_>> {
     let mut cur = WitnessCursor {
         data: bytes,
         pos: 0,
+        budget: Budget::new(limits),
     };
+    cur.budget
+        .header(bytes.len() as u64, cur.at("witness", 0))?;
     let magic = cur.take(4)?;
     if magic != WITNESS_MAGIC {
         return Err(WitnessError::new("bad magic"));
@@ -628,20 +709,22 @@ fn parts_from_witness(bytes: &[u8]) -> Result<Card, WitnessError> {
     let tensor_data_offset = cur.u64()?;
     let meta_count = cur.u64()?;
     cur.fits(meta_count, MIN_META_RECORD)?;
+    let at = cur.at("witness.kv_count", 8);
+    cur.budget.kvs(meta_count, at)?;
     let mut metadata = Vec::new();
     for _ in 0..meta_count {
         let key = cur.utf8()?;
         let type_id = cur.u32()?;
-        metadata.push(Meta {
-            key,
-            body: read_meta_body(&mut cur, type_id)?,
-        });
+        let body = read_meta_body(&mut cur, type_id)?;
+        at.push(&mut metadata, Meta { key, body })?;
     }
     let tensor_count = cur.u64()?;
     cur.fits(tensor_count, MIN_TENSOR_RECORD)?;
+    let at = cur.at("witness.tensor_count", 8);
+    cur.budget.tensors(tensor_count, at)?;
     let mut tensors = Vec::new();
     for _ in 0..tensor_count {
-        tensors.push(read_tensor(&mut cur)?);
+        at.push(&mut tensors, read_tensor(&mut cur)?)?;
     }
     if cur.pos != cur.data.len() {
         return Err(WitnessError::new("trailing bytes"));
@@ -655,7 +738,7 @@ fn parts_from_witness(bytes: &[u8]) -> Result<Card, WitnessError> {
     })
 }
 
-fn read_meta_body(cur: &mut WitnessCursor<'_>, type_id: u32) -> Result<MetaBody, WitnessError> {
+fn read_meta_body<'a>(cur: &mut WitnessCursor<'a>, type_id: u32) -> WitnessResult<MetaBody<'a>> {
     let ty = ValueType::from_id(type_id).ok_or(WitnessError::new("unknown value type"))?;
     if ty == ValueType::Array {
         read_array(cur)
@@ -664,7 +747,7 @@ fn read_meta_body(cur: &mut WitnessCursor<'_>, type_id: u32) -> Result<MetaBody,
     }
 }
 
-fn read_array(cur: &mut WitnessCursor<'_>) -> Result<MetaBody, WitnessError> {
+fn read_array<'a>(cur: &mut WitnessCursor<'a>) -> WitnessResult<MetaBody<'a>> {
     let elem_id = cur.u32()?;
     let elem_ty = ValueType::from_id(elem_id).ok_or(WitnessError::new("unknown value type"))?;
     if elem_ty == ValueType::Array {
@@ -677,8 +760,12 @@ fn read_array(cur: &mut WitnessCursor<'_>) -> Result<MetaBody, WitnessError> {
     }
     let min_each = elem_ty.fixed_size().unwrap_or(8);
     cur.fits(n_sent, min_each)?;
+    if elem_ty == ValueType::String {
+        let at = cur.at("witness.array_len", 16);
+        cur.budget.work(len, at)?;
+    }
     let keep = head_len(len);
-    let mut head = crate::capped_vec(keep);
+    let mut head = crate::parser::capped_vec(keep);
     for i in 0..n_sent {
         let scalar = read_scalar(cur, elem_ty)?;
         if i < keep as u64 {
@@ -694,7 +781,7 @@ fn read_array(cur: &mut WitnessCursor<'_>) -> Result<MetaBody, WitnessError> {
     })
 }
 
-fn read_scalar(cur: &mut WitnessCursor<'_>, ty: ValueType) -> Result<Scalar, WitnessError> {
+fn read_scalar<'a>(cur: &mut WitnessCursor<'a>, ty: ValueType) -> WitnessResult<Scalar<'a>> {
     Ok(match ty {
         ValueType::U8 => Scalar::U8(u8::from_le_bytes(cur.array()?)),
         ValueType::I8 => Scalar::I8(i8::from_le_bytes(cur.array()?)),
@@ -718,7 +805,7 @@ fn read_scalar(cur: &mut WitnessCursor<'_>, ty: ValueType) -> Result<Scalar, Wit
     })
 }
 
-fn read_tensor(cur: &mut WitnessCursor<'_>) -> Result<TensorCard, WitnessError> {
+fn read_tensor<'a>(cur: &mut WitnessCursor<'a>) -> WitnessResult<TensorCard<'a>> {
     let name = cur.utf8()?;
     let n_dims = cur.u64()?;
     if n_dims > 4 {

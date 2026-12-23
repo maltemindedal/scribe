@@ -23,7 +23,14 @@ fn open_qwen3_does_not_resident_the_file() {
     // That is MAP_POPULATE inside map_with; crates/mapfile/src/lib.rs says
     // where it applies. Elsewhere the test faults the mapping map returned.
     let eager = std::env::var_os("SCRIBE_EAGER_READ").is_some();
-    let file = GgufFile::map_with(rss::model_path(), MapOptions { populate: eager }).unwrap();
+    let file = GgufFile::map_with(
+        rss::model_path(),
+        MapOptions {
+            populate: eager,
+            ..MapOptions::default()
+        },
+    )
+    .unwrap();
     #[cfg(not(any(target_os = "linux", target_os = "android")))]
     if eager {
         println!(

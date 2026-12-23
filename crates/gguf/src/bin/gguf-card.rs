@@ -1,7 +1,10 @@
 #![forbid(unsafe_code)]
 
-use std::io::{Read, Write};
+use std::fs::File;
+use std::io::{Read, Seek, Write};
 use std::process::ExitCode;
+
+use gguf::{GgufHeader, Limits, card};
 
 fn main() -> ExitCode {
     match run() {
@@ -33,9 +36,7 @@ fn usage() -> &'static str {
 }
 
 fn dump(path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let bytes = std::fs::read(path)?;
-    let model = gguf::Gguf::parse(&bytes)?;
-    let json = gguf::card::to_json(&model);
+    let json = card::to_json(&GgufHeader::open(path)?.parsed()?)?;
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(json.as_bytes())?;
     stdout.flush()?;
@@ -43,9 +44,14 @@ fn dump(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn accept() -> Result<(), Box<dyn std::error::Error>> {
+    // One byte over the limit is enough for the error.
+    let max = Limits::default().max_header_len;
     let mut bytes = Vec::new();
-    std::io::stdin().read_to_end(&mut bytes)?;
-    let json = gguf::card::json_from_witness(&bytes)?;
+    std::io::stdin()
+        .lock()
+        .take(max.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    let json = card::json_from_witness(&bytes)?;
     let mut stdout = std::io::stdout().lock();
     stdout.write_all(json.as_bytes())?;
     stdout.flush()?;
@@ -53,14 +59,20 @@ fn accept() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn header(path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let bytes = std::fs::read(path)?;
-    let model = gguf::Gguf::parse(&bytes)?;
-    let end = usize::try_from(model.tensor_data_offset())?;
-    let header = bytes
-        .get(..end)
-        .ok_or("tensor data offset past end of file")?;
+    let mut file = File::open(path)?;
+    let meta = file.metadata()?;
+    // As in `GgufHeader::open`. A pipe has no length and cannot be rewound.
+    if !meta.is_file() {
+        return Err(format!("opening {path}: not a regular file").into());
+    }
+    let header = GgufHeader::from_reader(&file, meta.len(), Limits::default())?;
+    let end = header.parsed()?.tensor_data_offset();
+    // Again from the start, because the padding was not read.
+    file.rewind()?;
     let mut stdout = std::io::stdout().lock();
-    stdout.write_all(header)?;
+    if std::io::copy(&mut file.take(end), &mut stdout)? != end {
+        return Err("the file was cut while it was read".into());
+    }
     stdout.flush()?;
     Ok(())
 }

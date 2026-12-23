@@ -5,7 +5,8 @@ use std::path::Path;
 
 use mapfile::{Mapped, ReadError};
 
-use crate::{Error, ErrorKind, GgmlType, Gguf, Result};
+use crate::limits::At;
+use crate::{Error, ErrorKind, GgmlType, Gguf, Limits, Result};
 
 /// The longest file that [`GgufFile::open`] reads: 4 GiB.
 ///
@@ -22,12 +23,15 @@ pub struct LoadOptions {
     /// more than it can back, so a refused allocation is not enough to keep
     /// the process alive.
     pub max_file_len: u64,
+    /// What parsing the header may cost.
+    pub limits: Limits,
 }
 
 impl Default for LoadOptions {
     fn default() -> Self {
         LoadOptions {
             max_file_len: DEFAULT_MAX_FILE_LEN,
+            limits: Limits::default(),
         }
     }
 }
@@ -43,6 +47,8 @@ pub struct MapOptions {
     /// The process resident set then grows by about the file size. Which
     /// targets honour it is in [`mapfile::Mapped::open`].
     pub populate: bool,
+    /// What parsing the header may cost.
+    pub limits: Limits,
 }
 
 /// Where a [`GgufFile`] keeps the bytes of the file.
@@ -91,6 +97,7 @@ enum Bytes {
 pub struct GgufFile {
     bytes: Bytes,
     tensors: HashMap<String, TensorLoc>,
+    limits: Limits,
 }
 
 /// Where one tensor's bytes sit in the file.
@@ -103,6 +110,10 @@ struct TensorLoc {
     start: u64,
     len: u64,
 }
+
+/// One entry of the tensor table, without the text of the name.
+#[cfg(test)]
+pub(crate) const TABLE_ENTRY_BYTES: usize = size_of::<(String, TensorLoc)>();
 
 impl std::fmt::Debug for GgufFile {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -127,6 +138,8 @@ impl GgufFile {
     ///   [`ErrorKind::AllocationRefused`] when there is no memory for it.
     /// - [`ErrorKind::ShortRead`] or [`ErrorKind::FileSizeChanged`] when its
     ///   length changes during the read.
+    /// - [`ErrorKind::LimitExceeded`] when the header goes over one of the
+    ///   default [`Limits`].
     /// - A parse [`Error`] when the header is invalid.
     /// - [`ErrorKind::UnsupportedTensorTypes`] when the file contains a tensor
     ///   type Scribe cannot load yet. That error lists every such type, in the
@@ -140,15 +153,15 @@ impl GgufFile {
         let path = path.as_ref();
         let bytes =
             mapfile::read_file(path, options.max_file_len).map_err(|err| read_err(path, err))?;
-        Self::new(Bytes::Owned(bytes))
+        Self::new(Bytes::Owned(bytes), options.limits)
     }
 
     /// Maps `path` read-only and private, then parses the header from the
     /// mapping.
     ///
     /// Pages are read when they are first used, and the page cache holds the
-    /// only copy. There is no length limit, because nothing is allocated for
-    /// the file.
+    /// only copy. The file has no length limit, because nothing is allocated for
+    /// it. The header has the default [`Limits`].
     ///
     /// # File contract
     ///
@@ -179,13 +192,14 @@ impl GgufFile {
     pub fn map_with(path: impl AsRef<Path>, options: MapOptions) -> Result<Self> {
         let path = path.as_ref();
         let map = Mapped::open(path, options.populate).map_err(|err| io_err(path, err))?;
-        Self::new(Bytes::Mapped(map))
+        Self::new(Bytes::Mapped(map), options.limits)
     }
 
-    fn new(bytes: Bytes) -> Result<Self> {
+    fn new(bytes: Bytes, limits: Limits) -> Result<Self> {
         let mut file = GgufFile {
             bytes,
             tensors: HashMap::new(),
+            limits,
         };
         let parsed = file.parsed()?;
         let unsupported = parsed.unsupported_types();
@@ -195,7 +209,7 @@ impl GgufFile {
                 kind: ErrorKind::UnsupportedTensorTypes { types: unsupported },
             });
         }
-        file.tensors = tensor_index(&parsed);
+        file.tensors = tensor_table(&parsed)?;
         Ok(file)
     }
 
@@ -223,9 +237,10 @@ impl GgufFile {
     ///
     /// Each call walks the header again. Tensor lookup does not. The borrows
     /// in the returned value are tied to `self`, and the walk does not copy
-    /// tensor bytes. The header is already resident after opening.
+    /// tensor bytes. The header is already resident after opening. The
+    /// [`Limits`] are those the file was opened with.
     pub fn parsed(&self) -> Result<Gguf<'_>> {
-        Gguf::parse(self.bytes())
+        Gguf::parse_with(self.bytes(), self.limits)
     }
 
     /// Bytes of the named tensor. The slice points into [`bytes`](Self::bytes).
@@ -331,74 +346,25 @@ impl GgufFile {
     }
 }
 
-/// The header of a GGUF file, for inspection only.
-///
-/// This is not a way to load weights. It accepts a file with tensor types
-/// that [`GgufFile::open`] refuses, and it hands out neither the mapped bytes
-/// nor tensor data. Use [`GgufFile`] for those.
-///
-/// It always maps the file, whatever its length, and reads only the pages
-/// of the header.
-pub struct GgufHeader {
-    map: Mapped,
-}
-
-impl GgufHeader {
-    /// Maps `path` read-only and private, without prefaulting it. It does not
-    /// look at the bytes, so a file that is not GGUF fails in
-    /// [`parsed`](Self::parsed).
-    ///
-    /// The file contract of [`GgufFile::map`]
-    /// applies while this value is alive.
-    ///
-    /// # Errors
-    ///
-    /// Returns an [`ErrorKind::Io`] when the file cannot be opened or mapped.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref();
-        let map = Mapped::open(path, false).map_err(|err| io_err(path, err))?;
-        Ok(GgufHeader { map })
+fn tensor_table(parsed: &Gguf<'_>) -> Result<HashMap<String, TensorLoc>> {
+    let mut table = HashMap::new();
+    let at = At {
+        field: "header.tensor_count",
+        offset: 0,
+    };
+    table
+        .try_reserve(parsed.tensors().len())
+        .map_err(|_| at.out_of_memory())?;
+    for tensor in parsed.tensors() {
+        let loc = TensorLoc {
+            ggml_type: tensor.ggml_type,
+            // `parse` checked that this is inside the file.
+            start: parsed.tensor_data_offset().saturating_add(tensor.offset),
+            len: tensor.size,
+        };
+        table.insert(tensor.name.to_owned(), loc);
     }
-
-    /// Parses and checks the header, on every call. It reads no tensor data,
-    /// but checks that the data lies inside the file.
-    pub fn parsed(&self) -> Result<Gguf<'_>> {
-        Gguf::parse(&self.map)
-    }
-}
-
-impl std::fmt::Debug for GgufHeader {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GgufHeader")
-            .field("file_len", &self.map.len())
-            .finish()
-    }
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "parse already rejected an offset that overflows the file"
-)]
-fn tensor_index(parsed: &Gguf<'_>) -> HashMap<String, TensorLoc> {
-    let base = parsed.tensor_data_offset();
-    parsed
-        .tensors()
-        .iter()
-        .map(|tensor| {
-            // `parse` already rejected an offset that overflows the file.
-            let start = base
-                .checked_add(tensor.offset)
-                .expect("in-range tensor offset");
-            (
-                tensor.name.to_owned(),
-                TensorLoc {
-                    ggml_type: tensor.ggml_type,
-                    start,
-                    len: tensor.size,
-                },
-            )
-        })
-        .collect()
+    Ok(table)
 }
 
 fn read_err(path: &Path, err: ReadError) -> Error {
@@ -412,7 +378,7 @@ fn read_err(path: &Path, err: ReadError) -> Error {
     Error { offset: 0, kind }
 }
 
-fn io_err(path: &Path, err: std::io::Error) -> Error {
+pub(crate) fn io_err(path: &Path, err: std::io::Error) -> Error {
     io_msg(&format!("opening {}", path.display()), err)
 }
 

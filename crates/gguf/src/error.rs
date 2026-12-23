@@ -11,7 +11,8 @@ pub struct Error {
 }
 
 /// What went wrong. Field names are dotted paths such as `"kv.key"` or
-/// `"tensor.dims"`.
+/// `"tensor.dims"`. A key or name from the file is cut after
+/// [`Limits::max_quoted_len`](crate::Limits::max_quoted_len) bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ErrorKind {
@@ -70,6 +71,8 @@ pub enum ErrorKind {
     /// Tensor names must be shorter than 64 bytes (ggml's `GGML_MAX_NAME`).
     TensorNameTooLong {
         name: String,
+        /// Of the whole name, which `name` may have only the start of.
+        len: u64,
     },
     DuplicateTensorName(String),
     TooManyDims {
@@ -110,6 +113,10 @@ pub enum ErrorKind {
     UnknownTensor {
         name: String,
     },
+    /// The header of the file was read, but not the data of this tensor.
+    HeaderOnly {
+        name: String,
+    },
     /// `tensor_blocks` was asked for a block type other than the tensor's.
     TensorTypeMismatch {
         name: String,
@@ -121,6 +128,24 @@ pub enum ErrorKind {
         name: String,
         len: u64,
         block_size: u64,
+    },
+    /// Reading `field` would go over a [limit](crate::Limits). The file can
+    /// still be valid GGUF.
+    ///
+    /// `offset` is where the field is, or the count or length that asks for
+    /// too much. It is 0 for a header card.
+    LimitExceeded {
+        field: &'static str,
+        /// The name of the field of [`Limits`](crate::Limits).
+        limit: &'static str,
+        /// What `field` needs, together with everything before it that counts
+        /// towards the same limit.
+        needed: u64,
+        max: u64,
+    },
+    /// The allocator refused the memory for `field`.
+    OutOfMemory {
+        field: &'static str,
     },
     /// The file contains tensor types Scribe cannot load yet.
     ///
@@ -194,6 +219,23 @@ impl fmt::Display for Error {
             FileSizeChanged { before, after } => write!(
                 f,
                 "the file went from {before} to {after} bytes while it was read"
+            ),
+            LimitExceeded {
+                field,
+                limit,
+                needed,
+                max,
+            } => write!(
+                f,
+                "{field} needs {needed}, over the limit {limit} = {max}, at byte {}",
+                self.offset
+            ),
+            OutOfMemory { field } => {
+                write!(f, "no memory for {field} at byte {}", self.offset)
+            }
+            HeaderOnly { name } => write!(
+                f,
+                "the data of tensor '{name}' was not read, only the header"
             ),
             NotMapped { operation } => write!(
                 f,
@@ -269,14 +311,11 @@ impl fmt::Display for Error {
                 self.offset,
                 format_args!("alignment {a} is not a power of two"),
             ),
-            TensorNameTooLong { name } => {
-                let len = name.len();
-                write_invalid(
-                    f,
-                    self.offset,
-                    format_args!("tensor name '{name}' is {len} bytes, max is 63"),
-                )
-            }
+            TensorNameTooLong { name, len } => write_invalid(
+                f,
+                self.offset,
+                format_args!("tensor name '{name}' is {len} bytes, max is 63"),
+            ),
             DuplicateTensorName(n) => {
                 write_invalid(f, self.offset, format_args!("duplicate tensor name '{n}'"))
             }

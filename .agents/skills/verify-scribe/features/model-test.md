@@ -10,7 +10,7 @@ The ignored test `owned_qwen3_holds_one_copy_of_the_file` reads the same file wi
 
 The ignored test `inspecting_qwen3_reads_only_the_header` opens the same file with `GgufHeader`. VmRSS must stay below the header size plus 32 MiB, and the last tensor must end at the end of the file. It prints one `rss mode=inspection` line.
 
-The ignored test `card_matches_committed_goldens` compares `card::to_json` with `crates/gguf/tests/golden/<stem>.json` for the four CI models.
+The ignored test `card_matches_committed_goldens` compares `card::to_json` with `crates/gguf/tests/golden/<stem>.json` for the four CI models, each parsed from a slice, in owned memory, mapped, and with `GgufHeader`. The last must read up to the end of the tensor infos and no further.
 
 The ignored test `seeded_header_mutations_do_not_panic` copies each of those headers and runs 3000 seeded mutations through `Gguf::parse`. It passes when every call returns. It does not count how many buffers parse. `verify.sh model-test` and CI run this test, and the Qwen3 one below, with `--profile mutation`. That profile inherits release and keeps overflow checks and debug assertions. The other ignored tests stay on the debug profile.
 

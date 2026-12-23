@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::io::{self, BufWriter, Write};
 use std::path::PathBuf;
 
-use gguf::{Array, GgmlType, Gguf, GgufHeader, TensorInfo, Value};
+use gguf::{Array, ErrorKind, GgmlType, Gguf, GgufHeader, TensorInfo, Value};
 
 const USAGE: &str = "usage: scribe info [--json] <FILE>";
 
@@ -48,12 +48,14 @@ fn parse(args: impl Iterator<Item = OsString>) -> Result<Args, String> {
 
 pub fn run(args: impl Iterator<Item = OsString>) -> Result<(), Box<dyn Error>> {
     let args = parse(args)?;
-    // The path is in the error of `open`. The names in a parse error come
-    // from the file.
-    let file = GgufHeader::open(&args.path).map_err(|e| escape(&e.to_string(), "\\"))?;
-    let gguf = file
-        .parsed()
-        .map_err(|e| escape(&format!("{}: {e}", args.path.display()), "\\"))?;
+    // An I/O error has the path already. The names in a parse error come from
+    // the file.
+    let error = |e: gguf::Error| match e.kind {
+        ErrorKind::Io { message } => escape(&message, "\\"),
+        _ => escape(&format!("{}: {e}", args.path.display()), "\\"),
+    };
+    let file = GgufHeader::open(&args.path).map_err(error)?;
+    let gguf = file.parsed().map_err(error)?;
 
     let mut out = BufWriter::new(io::stdout().lock());
     let written = match args.json {

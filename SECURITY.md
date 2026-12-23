@@ -18,8 +18,9 @@ Scribe has no tagged releases. Only the current `main` branch receives fixes.
 ## Scope
 
 In scope: crashes, hangs, excessive memory allocation or out-of-bounds reads
-reachable from a malformed GGUF file passed to `gguf::Gguf::parse`, which
-treats its input as hostile (see the
-[GGUF parser reference](docs/reference/gguf-parser.md#validation-rules)).
+reachable from a malformed GGUF file passed to `gguf::Gguf::parse` or
+`gguf::GgufHeader`, which treat their input as hostile (see the
+[validation rules](docs/reference/gguf-parser.md#validation-rules) and the
+[limits](docs/reference/gguf-parser.md#limits)).
 
 Scribe has no network-facing code yet.

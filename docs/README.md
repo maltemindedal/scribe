@@ -43,6 +43,7 @@ These docs cover what is built, and decisions that are marked as not built.
 | [ADR 0004: Confine mmap to mapfile, and make open a safe function](architecture/decisions/0004-mapfile-and-safe-open.md) | Why the `mmap` call lives in its own crate, why the workspace forbids `unsafe`, and why `GgufFile::open` is no longer `unsafe`. | Contributors |
 | [ADR 0005: Load weights into owned memory, with the mapping as an option](architecture/decisions/0005-owned-weight-storage.md) | Why loading weights reads the file into an owned buffer by default, why `map_if_safe` is not used, and measured read times. | Contributors |
 | [ADR 0006: Fix the summation order of Q8_0 products](architecture/decisions/0006-q8-0-summation-order.md) | Why every Q8_0 kernel will add its blocks in one order (decided, not built), what that costs on NEON, and how the rules are tested. | Contributors |
+| [ADR 0007: Read a header without mapping it, within limits](architecture/decisions/0007-bounded-header-inspection.md) | Why a parsed file keeps its bytes, why a header is read and not mapped, and why the limits are not validation rules. | Contributors |
 
 ## Models
 

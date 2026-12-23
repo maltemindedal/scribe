@@ -677,6 +677,34 @@ fn a_truncated_file_is_an_error() {
     }
 }
 
+/// Valid files that cost more to read than the limits of `gguf` allow.
+#[test]
+fn a_file_over_a_limit_is_an_error() {
+    let scratch = Scratch::new("limits");
+    let mut pairs = Gguf::default();
+    for i in 0..4097 {
+        pairs = pairs.kv(&format!("k{i}"), U8, &[1]);
+    }
+    let long = "x".repeat((48 << 20) + 1);
+    let string = Gguf::default().kv("k", STRING, &text(&long));
+    for (file, want) in [
+        (
+            pairs,
+            "header.kv_count needs 4097, over the limit max_kvs = 4096, at byte 16",
+        ),
+        (
+            string,
+            "kv.value needs 50331649, over the limit max_string_len = 50331648, at byte 37",
+        ),
+    ] {
+        let path = scratch.file(&file.bytes());
+        for options in [&[][..], &["--json"]] {
+            let want = format!("error: {}: {want}\n", path.display());
+            assert_eq!(stderr(info(options, &path)), want);
+        }
+    }
+}
+
 #[test]
 fn errors_escape_names_from_the_file() {
     let scratch = Scratch::new("escape");
