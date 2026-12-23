@@ -126,6 +126,9 @@ test_ws() {
   if ! diff -u "$ART/expected-ignored" "$ART/ignored"; then
     echo "  FAIL unexpected skip or missing ignored test"; FAILED=1
   fi
+  # Without them, the kernel tests would compare the scalar kernels with themselves.
+  expect "SIMD kernels were compared with the scalar ones" "$ART/test.stdout" '^test (neon|avx2)_kernels_are_active \.\.\. ok$'
+  echo "  kernels: $(sed -nE 's/^test (neon|avx2)_kernels_are_active \.\.\. ok$/\1/p' "$ART/test.stdout")"
   grep -E "^test result:" "$ART/test.stdout" > "$ART/test.summary"
   local total bad; total="$(wc -l < "$ART/test.summary")"; bad="$(grep -vc "^test result: ok" "$ART/test.summary")"
   if [ "$total" -gt 0 ] && [ "$bad" -eq 0 ] && [ "$(cat "$ART/test.exit")" = 0 ]; then echo "  PASS all $total test result lines are ok"; else echo "  FAIL $bad of $total test result lines are not ok (exit $(cat "$ART/test.exit"))"; FAILED=1; fi

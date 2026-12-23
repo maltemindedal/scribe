@@ -1,7 +1,7 @@
 //! Weight matrices, and the rows they are applied to.
 
-use kernels::BlockQ8_0;
-use kernels::scalar::{embedding_row_q8_0, matvec, matvec_q8_0, quantize_row_q8_0};
+use kernels::scalar::{embedding_row_q8_0, matvec_q8_0, quantize_row_q8_0};
+use kernels::{BlockQ8_0, Kernels};
 
 /// A matrix in the form the pass computes with. Each row is contiguous and has
 /// one element per input.
@@ -17,6 +17,8 @@ pub(crate) enum Matrix {
 pub(crate) struct Input<'a> {
     x: &'a [f32],
     n_in: usize,
+    /// What the `f32` matrices are applied with.
+    kernels: &'static Kernels,
     /// Room for `x` in Q8_0.
     blocks: &'a mut [BlockQ8_0],
     /// The first Q8_0 matrix fills `blocks`, and the others share it.
@@ -30,10 +32,16 @@ thread_local!(pub(crate) static QUANTISED: std::cell::Cell<usize> = const { std:
 impl<'a> Input<'a> {
     /// `blocks` has room for at least the whole blocks of `x`. Its contents do
     /// not matter.
-    pub fn new(x: &'a [f32], n_in: usize, blocks: &'a mut [BlockQ8_0]) -> Self {
+    pub fn new(
+        x: &'a [f32],
+        n_in: usize,
+        kernels: &'static Kernels,
+        blocks: &'a mut [BlockQ8_0],
+    ) -> Self {
         Input {
             x,
             n_in,
+            kernels,
             blocks,
             quantised: false,
         }
@@ -70,7 +78,7 @@ impl Matrix {
         match self {
             Matrix::F32(w) => {
                 for (x, out) in input.x.chunks_exact(input.n_in).zip(rows) {
-                    matvec(w, x, out);
+                    input.kernels.matvec(w, x, out);
                 }
             }
             Matrix::Q8_0(w) => {

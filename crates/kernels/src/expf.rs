@@ -9,19 +9,21 @@
 //! permission notice in this repository's `LICENSE` applies to that copyright
 //! as well.
 
+// The NEON and AVX2 versions use these constants too.
+
 /// `1.5 * 2^23`. Adding it rounds a small value to the nearest integer, which
 /// is then in the low mantissa bits of the sum.
-const ROUND: f32 = 12_582_912.0;
+pub(crate) const ROUND: f32 = 12_582_912.0;
 /// ln 2 in two parts. The high one has few enough bits that its product with
 /// an exponent is exact.
-const LN2_HI: f32 = f32::from_bits(0x3f31_7200); // 0x1.62e4p-1
-const LN2_LO: f32 = f32::from_bits(0x35bf_be8e); // 0x1.7f7d1cp-20
+pub(crate) const LN2_HI: f32 = f32::from_bits(0x3f31_7200); // 0x1.62e4p-1
+pub(crate) const LN2_LO: f32 = f32::from_bits(0x35bf_be8e); // 0x1.7f7d1cp-20
 /// `exp(b) - 1` is close to `C1 b + C2 b^2 + C3 b^3 + C4 b^4 + C5 b^5`.
-const C1: f32 = f32::from_bits(0x3f7f_fff6); // 0x1.ffffecp-1
-const C2: f32 = f32::from_bits(0x3eff_fedb); // 0x1.fffdb6p-2
-const C3: f32 = f32::from_bits(0x3e2a_af33); // 0x1.555e66p-3
-const C4: f32 = f32::from_bits(0x3d2b_9f17); // 0x1.573e2ep-5
-const C5: f32 = f32::from_bits(0x3c07_2010); // 0x1.0e4020p-7
+pub(crate) const C1: f32 = f32::from_bits(0x3f7f_fff6); // 0x1.ffffecp-1
+pub(crate) const C2: f32 = f32::from_bits(0x3eff_fedb); // 0x1.fffdb6p-2
+pub(crate) const C3: f32 = f32::from_bits(0x3e2a_af33); // 0x1.555e66p-3
+pub(crate) const C4: f32 = f32::from_bits(0x3d2b_9f17); // 0x1.573e2ep-5
+pub(crate) const C5: f32 = f32::from_bits(0x3c07_2010); // 0x1.0e4020p-7
 
 /// `e^x`, within 2 ulp. Overflow gives infinity, underflow gives a subnormal
 /// and then zero, and NaN stays NaN.
@@ -61,6 +63,7 @@ pub fn expf(x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Kernels;
 
     /// `|got - want|` in units of the `f32` spacing at `want`.
     fn ulps(got: f32, want: f64) -> f64 {
@@ -127,6 +130,12 @@ mod tests {
         ] {
             let got = expf(x).to_bits();
             assert_eq!(got, bits, "expf({x}) = {got:#010x}, not {bits:#010x}");
+            // Every lane of a register, and an element after the last one.
+            for kernels in [Kernels::scalar(), Kernels::detected()] {
+                let mut all = [x; 9];
+                kernels.exp(&mut all);
+                assert_eq!(all.map(f32::to_bits), [bits; 9], "{kernels:?}, {x}");
+            }
         }
     }
 

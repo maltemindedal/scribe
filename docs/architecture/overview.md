@@ -2,8 +2,9 @@
 
 Scribe is a Cargo workspace of eleven crates. Each crate owns one layer of an
 LLM inference engine. Today the GGUF parser, owned and mapped files, and
-the align-1 block structs are implemented. `model` runs a scalar `f32` forward
-pass with a KV cache for `llama` and `qwen3` files. `xtask` fetches pinned models, and
+the align-1 block structs are implemented. `model` runs an `f32` and Q8_0 forward
+pass with a KV cache for `llama` and `qwen3` files, with NEON or AVX2 for the `f32`
+operations. `xtask` fetches pinned models, and
 `bench` compares reference dumps. `tokenizer` turns text into ids and back for
 byte-level BPE models. The `scribe` binary has three commands, `info`,
 `dump-logits` and `tokenize`. `sampler` picks tokens and matches stop strings, but no command
@@ -20,8 +21,8 @@ The project goal, milestones and build order live in the
 | `gguf` | GGUF file parsing, mmap, tensor views | Header parser, files in owned memory or mapped (both through `mapfile`), and per-tensor byte and block views ([reference](../reference/gguf-parser.md)). |
 | `mapfile` | Bounded owned file reads, and a read-only private mapping; the only `mmap` call | `read_file`, `Mapped::open`, the advise and lock calls. One `unsafe` block. |
 | `tokenizer` | BPE (later SentencePiece) tokenizer, chat templates | Loads the vocabulary, merges and special tokens of byte-level BPE files with the defaults of the pinned llama.cpp, [encodes](../tokenizer.md#encoding) a text as llama.cpp does, and [decodes](../tokenizer.md#decoding) ids to bytes. A streaming decoder, SentencePiece and chat templates are not built. |
-| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the scalar operations the forward pass needs ([numerics](../numerics.md)): `f32`, attention over the past of one KV head, and for Q8_0 the activation quantiser, the matrix product and an embedding row lookup. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` uses it for F32, F16 and BF16. SIMD kernels, products with other quantised types and the thread pool are not built. |
-| `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights, KV cache, memory budget and scalar forward pass for `llama` and `qwen3` files with F32, F16, BF16 and Q8_0 matrices. Q8_0 matrices are applied without decoding them. It does not run `qwen2`, other types or `rope_freqs.weight`. |
+| `kernels` | Block types, scalar and SIMD kernels, thread pool | Align-1 block structs and `cast_blocks`, and the operations the forward pass needs ([numerics](../numerics.md)): the vector operations in `f32`, scalar and with NEON or AVX2, picked at run time, and attention over the past of one KV head, which uses them. For Q8_0 there are the activation quantiser, the matrix product and an embedding row lookup, all scalar. Conversions between `f16`, `bf16` and `f32`, and `dequantize_row` for F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K to Q6_K and Q8_K. `model` uses it for F32, F16 and BF16. SIMD kernels for Q8_0, products with other quantised types and the thread pool are not built. |
+| `model` | Model config, weights, forward pass, KV cache | Config and tensor check for `llama`, `qwen2` and `qwen3` files. Weights, KV cache, memory budget and forward pass for `llama` and `qwen3` files with F32, F16, BF16 and Q8_0 matrices. Q8_0 matrices are applied without decoding them. It does not run `qwen2`, other types or `rope_freqs.weight`. |
 | `sampler` | Logit processing and token sampling | The sampling chain with a seeded draw, and stop strings with holdback. Not connected to `model`. |
 | `engine` | Slots, prefix cache, scheduler | Stub |
 | `server` | HTTP server and OpenAI-compatible API | Stub |
@@ -40,8 +41,8 @@ the format `compare` reads. `tokenizer` depends on `gguf`. No other crate depend
 crates.io packages `memmap2` and `libc` are the only third-party
 dependencies outside tests. The tests of `tokenizer` use `fancy-regex`, which
 adds `aho-corasick`, `bit-set`, `bit-vec`, `memchr`, `regex-automata` and
-`regex-syntax` to `Cargo.lock`. `gguf`'s tests also enable the `kernels` feature `testing`,
-which adds a `Block` whose id is not a ggml type. See [ADR
+`regex-syntax` to `Cargo.lock`. The tests of `gguf` and `model` also enable the `kernels` feature `testing`,
+which adds a `Block` whose id is not a ggml type and a table of kernels that counts its calls. See [ADR
 0003](decisions/0003-mmap-and-align-1-blocks.md) and [ADR
 0004](decisions/0004-mapfile-and-safe-open.md).
 
@@ -205,6 +206,10 @@ A Q8_0 matrix is applied to its activation in Q8_0
 ([rules](../numerics.md#q8_0-rules)). The first Q8_0 matrix that needs an
 activation quantises it, and Q, K and V share the result, as do gate and up.
 Everything else in the pass is `f32`.
+
+`Model::load` takes the [kernels](../numerics.md#simd-kernels) for the CPU, and
+the pass uses them for its vector operations in `f32`. The Q8_0 matrix product,
+the RoPE angles and a few steps of [attention](../numerics.md#attention) are scalar.
 
 `llama` and `qwen3` share this path. A `qwen3` layer also normalises each head of
 Q and K with an RMSNorm of `head_dim` weights, before RoPE, and pairs element `i`

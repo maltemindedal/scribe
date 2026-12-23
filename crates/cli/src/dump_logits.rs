@@ -177,16 +177,17 @@ fn dump<'s>(
     written?;
     writer.add("logits", [model.n_vocab(), ids.len(), 1, 1], logits)?;
     writer.finish()?;
+    // The vector kernels, then whether an activation is quantised. K and V are
+    // `f32`. A profile names one mode, so it refuses a dump of other kernels.
+    let activations_in = match model.runs_q8_0() {
+        true => "q8_0",
+        false => "f32",
+    };
     let run = evidence::Run {
         ids,
         model_sha256,
         architecture: model.config().arch.name(),
-        // Scalar kernels, `f32` K and V, one thread. The rest of the name says
-        // whether an activation is quantised.
-        mode: match model.runs_q8_0() {
-            true => "scalar-q8_0",
-            false => "scalar-f32",
-        },
+        mode: &format!("{}-{activations_in}", model.kernels().isa().name()),
         threads: 1,
     };
     evidence::write(dir, &run)?;

@@ -1,10 +1,11 @@
 //! The pass as it was before the KV cache: the whole sequence at once, every
-//! result in a new buffer, K and V in the order of the positions. The tests
-//! compare [`Session`](crate::Session) with it.
+//! result in a new buffer, K and V in the order of the positions. It uses the
+//! scalar kernels, whatever those of the model are. The tests compare
+//! [`Session`](crate::Session) with it.
 
-use kernels::BlockQ8_0;
 use kernels::attention::{Running, attend};
-use kernels::scalar::{dot, rms_norm, rope, rope_freqs, silu, softmax};
+use kernels::scalar::{dot, rms_norm, rope, rope_angles, rope_freqs, silu, softmax};
+use kernels::{BlockQ8_0, Kernels};
 
 use crate::forward::{kv_head, zeros};
 use crate::matrix::{Input, Matrix};
@@ -52,10 +53,12 @@ fn attention(c: &ModelConfig, layer: &Layer, x: &[f32], how: Attention) -> Vec<f
     let v = apply(&layer.attn_v, &x, c.n_embd, kv_dim);
     let mut freqs = zeros(d / 2);
     rope_freqs(c.rope_freq_base, &mut freqs);
+    let (mut cos, mut sin) = (zeros(d / 2), zeros(d / 2));
     for (rows, width) in [(&mut q, q_dim), (&mut k, kv_dim)] {
         for (position, row) in rows.chunks_exact_mut(width).enumerate() {
+            rope_angles(position, &freqs, &mut cos, &mut sin);
             for head in row.chunks_exact_mut(d) {
-                rope(head, position, &freqs, c.rope_pairing);
+                rope(head, &cos, &sin, c.rope_pairing);
             }
         }
     }
@@ -79,7 +82,8 @@ fn attention(c: &ModelConfig, layer: &Layer, x: &[f32], how: Attention) -> Vec<f
             let past = (position + 1) * d;
             let (keys, values) = (&keys[..past], &values[..past]);
             if how == Attention::Online {
-                attend(query, keys, values, scale, &mut [Running::default()], out);
+                let running = &mut [Running::default()];
+                attend(Kernels::scalar(), query, keys, values, scale, running, out);
                 continue;
             }
             let scores = keys.chunks_exact(d).map(|key| dot(query, key) * scale);
@@ -109,7 +113,8 @@ fn feed_forward(c: &ModelConfig, layer: &Layer, x: &[f32]) -> Vec<f32> {
 fn apply(matrix: &Matrix, x: &[f32], n_in: usize, n_out: usize) -> Vec<f32> {
     let mut blocks: Vec<BlockQ8_0> = zeros(x.len() / 32);
     let mut out = zeros(x.len() / n_in * n_out);
-    matrix.apply(&mut Input::new(x, n_in, &mut blocks), &mut out);
+    let mut input = Input::new(x, n_in, Kernels::scalar(), &mut blocks);
+    matrix.apply(&mut input, &mut out);
     out
 }
 

@@ -41,13 +41,17 @@ impl Scratch {
     }
 
     fn run(&self, ids: &str) -> Output {
-        scribe(&[
-            self.0.join("model.gguf").as_path(),
-            Path::new("--ids"),
-            Path::new(ids),
-            Path::new("--dump-dir"),
-            &self.dump(),
-        ])
+        self.command(ids, &self.dump()).output().unwrap()
+    }
+
+    fn command(&self, ids: &str, dump: &Path) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_scribe"));
+        command
+            .arg("dump-logits")
+            .arg(self.0.join("model.gguf"))
+            .args(["--ids", ids, "--dump-dir"])
+            .arg(dump);
+        command
     }
 
     /// Without `--dump-dir`.
@@ -127,7 +131,8 @@ fn dumps_for_1_and_17_positions_match_llama_cpp() {
 #[test]
 fn a_qwen3_dump_has_the_tensors_of_the_hugging_face_dumps() {
     let scratch = Scratch::new("qwen3", &tiny_qwen3());
-    let out = scratch.run("11 48,85");
+    let mut command = scratch.command("11 48,85", &scratch.dump());
+    let out = command.env("SCRIBE_FORCE_SCALAR", "1").output().unwrap();
     assert!(out.status.success(), "{out:?}");
 
     let run = evidence::read(scratch.dump()).unwrap();
@@ -171,6 +176,38 @@ fn a_qwen3_dump_has_the_tensors_of_the_hugging_face_dumps() {
     let got = run.dump.entries.iter();
     let got = got.map(|e| (e.name.clone(), [e.ne[0], e.ne[1], e.ne[2]]));
     assert_eq!(sorted(got.collect()), sorted(want));
+}
+
+/// The dump names the kernels that ran, and every tensor has the same bytes
+/// with either.
+#[test]
+fn a_dump_says_which_kernels_ran() {
+    let simd = match std::env::consts::ARCH {
+        "aarch64" => "neon-f32",
+        _ => "avx2-f32",
+    };
+    let scratch = Scratch::new("kernels", &tiny_qwen3());
+    let run = |force_scalar: Option<&str>, mode: &str| {
+        let dir = scratch.0.join(format!("{force_scalar:?}"));
+        let mut command = scratch.command(&ids_text(17), &dir);
+        match force_scalar {
+            Some(value) => command.env("SCRIBE_FORCE_SCALAR", value),
+            None => command.env_remove("SCRIBE_FORCE_SCALAR"),
+        };
+        let out = command.output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let run = evidence::read(&dir).unwrap();
+        assert_eq!(run.info["mode"], mode, "{force_scalar:?}");
+        let files = run.dump.entries.iter().map(|e| e.file.clone());
+        files
+            .map(|file| (std::fs::read(dir.join(&file)).unwrap(), file))
+            .collect::<Vec<_>>()
+    };
+    let scalar = run(Some("1"), "scalar-f32");
+    for value in [None, Some(""), Some("0")] {
+        assert!(run(value, simd) == scalar, "{value:?}: other numbers");
+    }
+    run(Some("true"), "scalar-f32");
 }
 
 /// The five largest logits of a row of the dump, the way they are printed.

@@ -1,19 +1,32 @@
 # Configuration reference
 
-Scribe has no runtime configuration yet: the `scribe` binary reads no
-environment variables or config files. This page lists the settings that
-affect building and testing.
+The `scribe` binary reads one environment variable, `SCRIBE_FORCE_SCALAR`, and no
+config files. The other settings on this page affect building and testing.
 
 ## Environment variables
 
 | Variable | Used by | Type | Default | Effect |
 |---|---|---|---|---|
+| `SCRIBE_FORCE_SCALAR` | [`Kernels::active`](../../crates/kernels/src/dispatch.rs), so `scribe dump-logits` and the tests that run a model | Empty, `0` or any other value | Absent | Turns the SIMD kernels off. See [below](#scribe_force_scalar). |
 | `SCRIBE_MODELS` | Model tests ([`crates/gguf/tests/qwen3.rs`](../../crates/gguf/tests/qwen3.rs), the three `crates/gguf/tests/resident*.rs`, [`crates/gguf/tests/conformance.rs`](../../crates/gguf/tests/conformance.rs), [`crates/cli/tests/info.rs`](../../crates/cli/tests/info.rs), [`crates/cli/tests/qwen3.rs`](../../crates/cli/tests/qwen3.rs), [`crates/model/tests/real_models.rs`](../../crates/model/tests/real_models.rs), [`crates/tokenizer/tests/goldens.rs`](../../crates/tokenizer/tests/goldens.rs)), `cargo xtask models fetch`, `cargo xtask reference`, `fuzz/run.sh` | Directory path | `models/` at the repository root | Directory the ignored model tests load model files from, `cargo xtask models fetch` downloads them into, and `fuzz/run.sh` reads CI headers from. |
 | `SCRIBE_EAGER_READ` | [`crates/gguf/tests/resident.rs`](../../crates/gguf/tests/resident.rs) | Present or absent | Absent | When set to any value, the resident-set test of the mapping maps the model with `MapOptions { populate: true }`. That prefaults the file inside `map_with` and the test fails; where it applies is in [`Mapped::open`](../../crates/mapfile/src/lib.rs). `verify.sh model-test` runs the test once with the variable unset, then sets it for one extra run that must fail. |
 | `CARGO_MANIFEST_DIR` | `cargo xtask` and the tests that read repository files or `models/` | Directory path | The path compiled into the program | Cargo sets it. The repository root is two levels above it. See [Target directory](#target-directory). |
 | `CARGO` | [`crates/xtask/tests/lint_policy.rs`](../../crates/xtask/tests/lint_policy.rs) | Program path | `cargo` on the path | Cargo sets it. The test starts the same Cargo to read the dependency graph and to run the tests in `requirements.toml`. |
 | `SCRIBE_DEQUANT_GOLDENS` | [`crates/kernels/tests/golden.rs`](../../crates/kernels/tests/golden.rs) | Directory path | `crates/kernels/tests/golden/` | Directory of [dequantiser fixtures](../../crates/kernels/tests/golden/README.md) to test instead of the committed ones. Use an absolute path. |
 | `SCRIBE_HF_REFERENCE` | [`crates/bench/tests/hf_reference.rs`](../../crates/bench/tests/hf_reference.rs) | Directory path | A small dump that the test writes | Directory of [Hugging Face dumps](../../tools/reference/README.md#accepting) to run the acceptance controls on. Use an absolute path. |
+
+### `SCRIBE_FORCE_SCALAR`
+
+| Value | Kernels |
+|---|---|
+| Absent, empty or `0` | The best the CPU can run ([list](../numerics.md#simd-kernels)) |
+| Anything else, such as `1` or `true` | Scalar |
+
+A process reads the variable once, when it first needs the kernels. Changing it
+later has no effect. Both settings give the same results. The variable is there to
+rule the SIMD kernels out when you look for a bug, and for the
+[acceptance profiles](../../tools/llama.cpp/README.md#accepting), which accept
+only a scalar dump. The `mode` in `BUILD_INFO` says which kernels a dump used.
 
 ### `SCRIBE_MODELS`
 
@@ -117,12 +130,13 @@ or misspelled.
 also turn off the bans on `str::replace` and `f32::max`.
 
 `clippy::indexing_slicing` is off. With Clippy 0.1.100 and outside tests, it
-fires in 110 places: 19 in `kernels`, 18 in `xtask`, 11 in `gguf`, 36 in `model`,
+fires in 106 places: 15 in `kernels`, 18 in `xtask`, 11 in `gguf`, 36 in `model`,
 5 in `bench`, 7 in `cli` and 14 in `tokenizer`. The 14 in `sha256.rs` count once, although `bench` compiles
 that file too. The parser and its types have 6 of the 11 in `gguf`, and `card.rs` has the other
-5. Each of the 6 is in bounds because of a check that has already run or because
-of its type, so the lint would add exceptions and find no bug. The strictness,
-truncation and mutation tests cover the parser instead.
+5. Each of the 6 is in bounds because of a check that has already run, because
+of its type or because the parser made the index itself, so the lint would add
+exceptions and find no bug. The strictness, truncation and mutation tests cover
+the parser instead.
 
 [`.cargo/config.toml`](../../.cargo/config.toml) defines the alias
 `cargo xtask` = `cargo run --package xtask --`.

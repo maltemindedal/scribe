@@ -1,9 +1,11 @@
-//! The scalar pass over one chunk of tokens, on one thread. Between the matrix
-//! products everything is `f32`.
+//! The pass over one chunk of tokens, on one thread. Between the matrix products
+//! everything is `f32`. The vector operations in `f32` are those of
+//! [`Model::kernels`]. The products with Q8_0 matrices, the RoPE angles and a few
+//! steps of attention are scalar.
 
-use kernels::BlockQ8_0;
-use kernels::attention::{Running, attend, axpy};
-use kernels::scalar::{rms_norm, rope, rope_freqs, swiglu};
+use kernels::attention::{Running, attend};
+use kernels::scalar::{rope_angles, rope_freqs};
+use kernels::{BlockQ8_0, Kernels};
 
 use crate::cache::KvCache;
 use crate::matrix::Input;
@@ -48,7 +50,8 @@ pub(crate) struct Scratch {
     hidden: Vec<f32>,
     /// The activation of a Q8_0 product.
     blocks: Vec<BlockQ8_0>,
-    /// One head before its QK-norm.
+    /// One head before its QK-norm, and later the cosines and sines of one
+    /// position.
     head: Vec<f32>,
     /// The RoPE frequencies. They never change.
     freqs: Vec<f32>,
@@ -112,7 +115,7 @@ pub(crate) fn run(
     logits: &mut [f32],
     trace: &mut impl FnMut(Activation),
 ) {
-    let c = &model.config;
+    let (c, kernels) = (&model.config, model.kernels);
     let n = tokens.len();
     let x = &mut s.x[..n * c.n_embd];
     for (&id, out) in tokens.iter().zip(x.chunks_exact_mut(c.n_embd)) {
@@ -127,11 +130,11 @@ pub(crate) fn run(
                 data,
             })
         };
-        attention(c, i, layer, kv_head, n, cache, s, &mut trace);
-        axpy(1.0, &s.delta[..n * c.n_embd], &mut s.x[..n * c.n_embd]);
+        attention(model, i, layer, kv_head, n, cache, s, &mut trace);
+        kernels.axpy(1.0, &s.delta[..n * c.n_embd], &mut s.x[..n * c.n_embd]);
         trace("ffn_inp", [c.n_embd, n, 1], &s.x[..n * c.n_embd]);
-        feed_forward(c, layer, n, s, &mut trace);
-        axpy(1.0, &s.delta[..n * c.n_embd], &mut s.x[..n * c.n_embd]);
+        feed_forward(model, layer, n, s, &mut trace);
+        kernels.axpy(1.0, &s.delta[..n * c.n_embd], &mut s.x[..n * c.n_embd]);
         trace("l_out", [c.n_embd, n, 1], &s.x[..n * c.n_embd]);
     }
 
@@ -149,10 +152,11 @@ pub(crate) fn run(
     };
     let x = &s.x[(n - rows) * c.n_embd..n * c.n_embd];
     let normed = &mut s.normed[..rows * c.n_embd];
-    norm_rows(x, &model.output_norm, c.rms_eps, normed);
+    norm_rows(kernels, x, &model.output_norm, c.rms_eps, normed);
     end("result_norm", c.n_embd, normed);
     let output = model.output.as_ref().unwrap_or(&model.token_embd);
-    output.apply(&mut Input::new(normed, c.n_embd, &mut s.blocks), logits);
+    let mut input = Input::new(normed, c.n_embd, kernels, &mut s.blocks);
+    output.apply(&mut input, logits);
     end("result_output", c.n_vocab, logits);
 }
 
@@ -162,7 +166,7 @@ pub(crate) fn run(
     reason = "the state of a pass, by its owner"
 )]
 fn attention(
-    c: &ModelConfig,
+    model: &Model,
     i: usize,
     layer: &Layer,
     kv_head: KvHead,
@@ -171,6 +175,7 @@ fn attention(
     s: &mut Scratch,
     trace: &mut impl FnMut(&'static str, [usize; 3], &[f32]),
 ) {
+    let (c, kernels) = (&model.config, model.kernels);
     let (d, q_dim, kv_dim) = (c.head_dim, c.q_dim(), c.kv_dim());
     let pos0 = cache.len();
     let normed = &mut s.normed[..n * c.n_embd];
@@ -178,26 +183,34 @@ fn attention(
     let (k, v) = (&mut s.k[..n * kv_dim], &mut s.v[..n * kv_dim]);
     let delta = &mut s.delta[..n * c.n_embd];
 
-    norm_rows(&s.x[..n * c.n_embd], &layer.attn_norm, c.rms_eps, normed);
+    norm_rows(
+        kernels,
+        &s.x[..n * c.n_embd],
+        &layer.attn_norm,
+        c.rms_eps,
+        normed,
+    );
     trace("attn_norm", [c.n_embd, n, 1], normed);
-    let mut input = Input::new(normed, c.n_embd, &mut s.blocks);
+    let mut input = Input::new(normed, c.n_embd, kernels, &mut s.blocks);
     layer.attn_q.apply(&mut input, q);
     layer.attn_k.apply(&mut input, k);
     layer.attn_v.apply(&mut input, v);
     if let Some(norm) = &layer.qk_norm {
         // One weight of a head's width, shared by the heads. Before RoPE.
         trace("Qcur_proj", [d, c.n_head, n], q);
-        norm_heads(q, &norm.q, c.rms_eps, &mut s.head);
+        norm_heads(kernels, q, &norm.q, c.rms_eps, &mut s.head);
         trace("Qcur_normed", [d, c.n_head, n], q);
         trace("Kcur_proj", [d, c.n_head_kv, n], k);
-        norm_heads(k, &norm.k, c.rms_eps, &mut s.head);
+        norm_heads(kernels, k, &norm.k, c.rms_eps, &mut s.head);
         trace("Kcur_normed", [d, c.n_head_kv, n], k);
     }
-    for (rows, width) in [(&mut *q, q_dim), (&mut *k, kv_dim)] {
-        for (row, position) in rows.chunks_exact_mut(width).zip(pos0..) {
-            for head in row.chunks_exact_mut(d) {
-                rope(head, position, &s.freqs, c.rope_pairing);
-            }
+    // Every head at a position turns by the same angles.
+    let (cos, sin) = s.head.split_at_mut(d / 2);
+    let rows = q.chunks_exact_mut(q_dim).zip(k.chunks_exact_mut(kv_dim));
+    for ((q, k), position) in rows.zip(pos0..) {
+        rope_angles(position, &s.freqs, cos, sin);
+        for head in q.chunks_exact_mut(d).chain(k.chunks_exact_mut(d)) {
+            kernels.rope(head, cos, sin, c.rope_pairing);
         }
     }
     trace("Qcur", [d, c.n_head, n], q);
@@ -218,56 +231,64 @@ fn attention(
             // Causal: a position sees itself and the ones before it.
             let (keys, values) = cache.head(i, kv, pos0 + row + 1);
             let (q, out) = (&q[heads.clone()], &mut out[heads.clone()]);
-            attend(q, keys, values, factor, &mut s.running[..count], out);
+            let running = &mut s.running[..count];
+            attend(kernels, q, keys, values, factor, running, out);
         }
         first += count;
     }
     trace("kqv_out", [q_dim, n, 1], mixed);
-    let mut input = Input::new(mixed, q_dim, &mut s.blocks);
+    let mut input = Input::new(mixed, q_dim, kernels, &mut s.blocks);
     layer.attn_output.apply(&mut input, delta);
     trace("attn_out", [c.n_embd, n, 1], delta);
 }
 
 /// Writes what the feed-forward half adds to the rows in `s.x` to `s.delta`.
 fn feed_forward(
-    c: &ModelConfig,
+    model: &Model,
     layer: &Layer,
     n: usize,
     s: &mut Scratch,
     trace: &mut impl FnMut(&'static str, [usize; 3], &[f32]),
 ) {
+    let (c, kernels) = (&model.config, model.kernels);
     let normed = &mut s.normed[..n * c.n_embd];
     let (gate, up) = (&mut s.gate[..n * c.n_ff], &mut s.up[..n * c.n_ff]);
     let hidden = &mut s.hidden[..n * c.n_ff];
     let delta = &mut s.delta[..n * c.n_embd];
 
-    norm_rows(&s.x[..n * c.n_embd], &layer.ffn_norm, c.rms_eps, normed);
+    norm_rows(
+        kernels,
+        &s.x[..n * c.n_embd],
+        &layer.ffn_norm,
+        c.rms_eps,
+        normed,
+    );
     trace("ffn_norm", [c.n_embd, n, 1], normed);
-    let mut input = Input::new(normed, c.n_embd, &mut s.blocks);
+    let mut input = Input::new(normed, c.n_embd, kernels, &mut s.blocks);
     layer.ffn_up.apply(&mut input, up);
     trace("ffn_up", [c.n_ff, n, 1], up);
     layer.ffn_gate.apply(&mut input, gate);
     trace("ffn_gate", [c.n_ff, n, 1], gate);
-    swiglu(gate, up, hidden);
+    kernels.swiglu(gate, up, hidden);
     trace("ffn_swiglu", [c.n_ff, n, 1], hidden);
-    let mut input = Input::new(hidden, c.n_ff, &mut s.blocks);
+    let mut input = Input::new(hidden, c.n_ff, kernels, &mut s.blocks);
     layer.ffn_down.apply(&mut input, delta);
     trace("ffn_out", [c.n_embd, n, 1], delta);
 }
 
 /// Normalises each row of the length of `weight`.
-fn norm_rows(x: &[f32], weight: &[f32], eps: f32, out: &mut [f32]) {
+fn norm_rows(kernels: &Kernels, x: &[f32], weight: &[f32], eps: f32, out: &mut [f32]) {
     let width = weight.len();
     for (x, out) in x.chunks_exact(width).zip(out.chunks_exact_mut(width)) {
-        rms_norm(x, weight, eps, out);
+        kernels.rms_norm(x, weight, eps, out);
     }
 }
 
 /// Normalises each head in place. `head` is a buffer of a head's width.
-fn norm_heads(rows: &mut [f32], weight: &[f32], eps: f32, head: &mut [f32]) {
+fn norm_heads(kernels: &Kernels, rows: &mut [f32], weight: &[f32], eps: f32, head: &mut [f32]) {
     for out in rows.chunks_exact_mut(weight.len()) {
         head.copy_from_slice(out);
-        rms_norm(head, weight, eps, out);
+        kernels.rms_norm(head, weight, eps, out);
     }
 }
 

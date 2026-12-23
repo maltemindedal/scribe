@@ -46,9 +46,16 @@ fn models() -> PathBuf {
     std::env::var_os("SCRIBE_MODELS").map_or_else(|| repo_root().join("models"), PathBuf::from)
 }
 
+/// With the scalar kernels, which the profiles are for.
 fn dump_logits(model: &str, ids: &[u32], args: &[&Path]) -> Output {
+    dump_logits_with("1", model, ids, args)
+}
+
+/// With this value of `SCRIBE_FORCE_SCALAR`.
+fn dump_logits_with(force_scalar: &str, model: &str, ids: &[u32], args: &[&Path]) -> Output {
     let ids: Vec<String> = ids.iter().map(u32::to_string).collect();
     Command::new(env!("CARGO_BIN_EXE_scribe"))
+        .env("SCRIBE_FORCE_SCALAR", force_scalar)
         .arg("dump-logits")
         .arg(models().join(model))
         .args(["--ids", &ids.join(",")])
@@ -151,6 +158,22 @@ fn dump_logits_runs_the_pinned_qwen3_q8_0_file() {
     let logits = run.dump.read("logits").unwrap();
     for (row, top) in logits.data.as_chunks::<151_936>().0.iter().zip(top) {
         assert!(row.iter().all(|v| *v <= row[top as usize]));
+    }
+
+    // The kernels of this CPU give every result the same bits.
+    let simd = scratch.0.join("simd");
+    let args: [&Path; 2] = ["--dump-dir".as_ref(), &simd];
+    let out = dump_logits_with("0", MODEL, &ids, &args);
+    assert!(out.status.success(), "{out:?}");
+    let isa = match std::env::consts::ARCH {
+        "aarch64" => "neon",
+        _ => "avx2",
+    };
+    let simd_run = evidence::read(&simd).unwrap();
+    assert_eq!(simd_run.info["mode"], format!("{isa}-q8_0"));
+    for entry in &run.dump.entries {
+        let bytes = |dir: &Path| fs::read(dir.join(&entry.file)).unwrap();
+        assert!(bytes(&dir) == bytes(&simd), "{} differs", entry.name);
     }
 }
 

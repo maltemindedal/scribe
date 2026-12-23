@@ -1,6 +1,7 @@
 //! Weights, resolved by name once while loading.
 
 use gguf::{GgmlType, Gguf};
+use kernels::Kernels;
 use kernels::scalar::dequantize_row;
 
 use crate::forward::zeros;
@@ -18,6 +19,7 @@ pub struct Model {
     pub(crate) output_norm: Vec<f32>,
     /// `None` for a tied model, which uses `token_embd`.
     pub(crate) output: Option<Matrix>,
+    pub(crate) kernels: &'static Kernels,
 }
 
 #[derive(Debug)]
@@ -153,6 +155,7 @@ impl Model {
                 true => None,
                 false => Some(matrix("output.weight")?),
             },
+            kernels: Kernels::active(),
             config,
         })
     }
@@ -178,6 +181,18 @@ impl Model {
         let layers: usize = self.layers.iter().map(layer).sum();
         let output = self.output.as_ref().map_or(0, Matrix::bytes);
         (self.token_embd.bytes() + layers + floats(&self.output_norm) + output) as u64
+    }
+
+    /// The kernels that the pass uses: [`Kernels::active`], unless
+    /// [`set_kernels`](Self::set_kernels) has chosen others.
+    pub fn kernels(&self) -> &'static Kernels {
+        self.kernels
+    }
+
+    /// Runs the pass with `kernels`. The results keep their bits, so this is for
+    /// comparing kernels in one process.
+    pub fn set_kernels(&mut self, kernels: &'static Kernels) {
+        self.kernels = kernels;
     }
 
     pub fn config(&self) -> &ModelConfig {

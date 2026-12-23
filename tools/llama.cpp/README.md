@@ -132,7 +132,9 @@ It exits 0 and ends with `ACCEPTED by ...` only when all the evidence is there
 and every value is within its bound. The profile is not optional, and an unknown
 name or version is an error. REF_DIR and TEST_DIR hold one dump per case, in a
 directory named by its number of positions. `scribe dump-logits` writes a test
-dump with the evidence it needs.
+dump with the evidence it needs. Every profile is for the scalar kernels, so run it
+with [`SCRIBE_FORCE_SCALAR=1`](../../docs/reference/configuration.md#scribe_force_scalar).
+A dump of the SIMD kernels has another mode and is refused.
 
 | Profile | Compares | Where it runs |
 |---|---|---|
@@ -174,10 +176,10 @@ repeat it. The report prints the SHA-256 of all three.
 
 ### Adding a profile
 
-Add a profile in the same change as the first test that runs it. SIMD
-against scalar kernels (#29 to #31) is planned and does not exist yet. Asking for
-it is an error. The KV cache has no profile: the tests of `model` compare it with
-a pass without a cache by [bits](../../docs/numerics.md#attention).
+Add a profile in the same change as the first test that runs it. Two comparisons
+have none, because their results are the same bits: a KV cache against
+[a pass without one](../../docs/numerics.md#attention), and
+[SIMD against scalar kernels](../../docs/numerics.md#simd-kernels).
 
 1. Decide the reference and its flags.
 2. Make the reference dumps. Write `profiles/<name>-<version>.txt` with the

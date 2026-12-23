@@ -1,8 +1,8 @@
 # Numerics
 
-The precision each value has in the forward pass, and what the scalar
-operations in [`kernels::scalar`](../crates/kernels/src/scalar.rs) promise
-about their results.
+The precision each value has in the forward pass, and what the operations in
+[`kernels::scalar`](../crates/kernels/src/scalar.rs) and their SIMD versions
+promise about their results.
 
 ## Precision policy
 
@@ -24,7 +24,8 @@ about their results.
   frequency is multiplied by the position, so a table built in `f32` drifts at
   long contexts.
 - **RoPE angles** are `position * frequency` in `f64`. Their sine and cosine
-  are rounded to `f32`.
+  are rounded to `f32`. A layer computes them once per position, for all its heads,
+  in scalar code on every CPU.
 
 ## Summation order
 
@@ -60,16 +61,52 @@ out = out / sum
   prompt in one chunk, in several, or token by token gives the same bits, in `f32`
   as well as in Q8_0. This holds as long as every kernel gives a row the same bits
   whatever the number of rows.
+- The dot products and the additions to `out` use the [SIMD kernels](#simd-kernels).
+  A step that handles one value at a time, `expf`, is scalar code on every CPU, and
+  so are the scaling of `out` and the last division. The bits are the same with
+  every table.
 - A softmax of the whole row adds in another order. Over 81 positions of the
   generated models the logits differ from that by at most 1.2e-5, and the tests
   allow a relative 1e-5, or an absolute 1e-5 for a logit below 1.
 - `softmax` has the same special cases, but the pass does not use it.
 
+## SIMD kernels
+
+[`Kernels`](../crates/kernels/src/dispatch.rs) is a table with one function per
+vector operation. The first use picks the table for the CPU, and
+[`SCRIBE_FORCE_SCALAR`](reference/configuration.md#scribe_force_scalar) can ask
+for the scalar one.
+
+| Table | Used when the CPU has |
+|---|---|
+| `neon` | NEON, on arm64 |
+| `avx2` | AVX2, FMA and F16C, all three, on x86-64 |
+| `scalar` | Anything else, and every other architecture |
+
+The tables hold `expf` and SiLU over a slice, softmax, SwiGLU, RMSNorm, RoPE
+with both pairings, AXPY, the dot products of `f32` with `f32` and with `f16`,
+and the `f32` matrix product. The Q8_0 kernels are scalar on every CPU.
+
+The pass uses all of them except softmax, which [attention](#attention) replaces,
+`expf` and SiLU over a slice, and the product with `f16`.
+
+**Every table gives the same bits for the same input.** Only the sign and payload
+of a NaN can differ. So the bound between two kernels is 0 ulp, and the tables
+below hold for all of them. A SIMD kernel gets there like this:
+
+- It keeps the same 16 running values, in four or two registers, and adds them
+  with the same scalar code in the same order.
+- Its multiply-and-add step rounds twice, as the scalar one does. `expf` is
+  fused in both. In a test on an M-series Mac, a fused dot product was at most
+  1 ns faster at 128 elements, no faster at 1024, and slower at 3072.
+- The elements left over after the last full register go through the scalar
+  function. llama.cpp calls the C library there.
+
 ## Q8_0 rules
 
 The scalar kernels `quantize_row_q8_0`, `vec_dot_q8_0_q8_0` and `matvec_q8_0`
-follow rule 1. There are no SIMD kernels or threads yet, so the parts about them
-are decided, not built.
+follow rule 1. There are no SIMD kernels for Q8_0 or threads yet, so the parts
+about them are decided, not built.
 [ADR 0006](architecture/decisions/0006-q8-0-summation-order.md) has the
 reasons, the measured cost and the test plan.
 
@@ -157,17 +194,21 @@ kernel at every thread count. Tests include 3, 5, 6 and 7 threads.
 | Whole model, same kernels, at another thread count or with another split of the tokens | Identical bits |
 | Whole model, scalar against SIMD | NMSE and KLD bounds |
 
-The last row needs bounds because rule 1 does not cover the `f32` operations.
-A SIMD `expf` or norm may differ from the scalar one in the last bits, and the
-quantiser can turn that into a whole step. The bounds come from a versioned
+The last row allows bounds because rule 1 does not cover the `f32` operations.
+A SIMD `expf` or norm that differs from the scalar one in the last bits can make
+the quantiser move by a whole step. The bounds would come from a versioned
 [acceptance profile](../tools/llama.cpp/README.md#accepting). For scalar against
 llama.cpp, see [Q8_0 against llama.cpp](../tools/llama.cpp/README.md#q8_0-against-llamacpp).
-There is no profile for scalar against SIMD yet.
+
+There is no profile for scalar against SIMD, because the [SIMD kernels](#simd-kernels)
+of today meet a stricter requirement: the whole model gives identical bits. A
+kernel that gives up equal bits for an `f32` operation needs a profile first.
 
 ### 4. The 1e-5 bound is for `f32` activations
 
 Scalar and SIMD logits have to agree within a relative 1e-5 on a path that never
-quantises activations. The bound does not apply to a Q8_0 path.
+quantises activations. The bound does not apply to a Q8_0 path. Today they are
+equal on both.
 
 ### 5. No `algebraic_*` operations under rule 1
 
@@ -246,3 +287,15 @@ The unit tests in [`q8_0.rs`](../crates/kernels/src/q8_0.rs) check the bits of t
 Q8_0 kernels against rule 1, and the product against an `f64` product of the
 decoded blocks. In `model`, they check that each matrix gets its own activation
 and that an activation is quantised once.
+
+[`simd.rs`](../crates/kernels/tests/simd.rs) compares the SIMD kernels of the CPU
+with the scalar ones by their bits: every length from 0 to 70, 127 to 129, 1000,
+1024 and 3072, at four alignments, special values at every position, and a sample
+of the whole range for `expf` and SiLU. It fails on a CPU that has no SIMD table,
+so a run in CI cannot compare the scalar kernels with themselves. `verify.sh test`
+prints which table was compared.
+[`codegen.rs`](../crates/kernels/tests/codegen.rs) builds the crate with
+optimisation and reads the assembly: no SIMD kernel may call an intrinsic, a helper
+or the C library's `fma`. In `model`, the generated models run with both tables:
+every activation and logit has the same bits, and with either table every way to
+split a prompt gives the bits of a scalar pass without a cache.

@@ -10,6 +10,10 @@
 //! registers. The order of the additions is written out, so a sum does not
 //! depend on the target or the optimisation level. `docs/numerics.md` has the
 //! precision of each operation.
+//!
+//! The NEON and AVX2 versions return the bits of these. They call the
+//! `pub(crate)` functions here for everything that follows their last full
+//! vector, so that the order of a sum is written once.
 
 use crate::BlockQ8_0;
 pub use crate::dequantize::{DequantizeError, dequantize_row};
@@ -18,10 +22,10 @@ pub use crate::float16::{bf16_to_f32, f16_to_f32, f32_to_f16};
 pub use crate::q8_0::{matvec_q8_0, quantize_row_q8_0, vec_dot_q8_0_q8_0};
 
 /// Running values per reduction: four NEON or two AVX2 registers of `f32`.
-const LANES: usize = 16;
+pub(crate) const LANES: usize = 16;
 
-/// Folds each whole chunk of `x` into one accumulator per lane, joins the
-/// lanes in order, then folds in the remaining elements.
+/// Folds each whole chunk of `x` into one accumulator per lane, then
+/// [`finish`]es with the remaining elements.
 fn reduce<T: Copy>(x: &[f32], start: T, step: impl Fn(T, f32) -> T, join: impl Fn(T, T) -> T) -> T {
     let mut lanes = [start; LANES];
     let (chunks, tail) = x.as_chunks::<LANES>();
@@ -30,8 +34,28 @@ fn reduce<T: Copy>(x: &[f32], start: T, step: impl Fn(T, f32) -> T, join: impl F
             *lane = step(*lane, v);
         }
     }
+    finish(lanes, tail, start, step, join)
+}
+
+/// Joins the lanes of a reduction in order, then folds in the elements after
+/// the last whole chunk.
+#[inline]
+pub(crate) fn finish<T: Copy>(
+    lanes: [T; LANES],
+    tail: &[f32],
+    start: T,
+    step: impl Fn(T, f32) -> T,
+    join: impl Fn(T, T) -> T,
+) -> T {
     let joined = lanes.into_iter().fold(start, join);
     tail.iter().fold(joined, |acc, &v| step(acc, v))
+}
+
+/// [`finish`] for a sum of products.
+#[inline]
+pub(crate) fn finish_dot(lanes: [f32; LANES], tail: impl Iterator<Item = (f32, f32)>) -> f32 {
+    let joined: f32 = lanes.into_iter().sum();
+    tail.fold(joined, |sum, (a, b)| sum + a * b)
 }
 
 /// Which elements of a head RoPE rotates together. The architecture decides
@@ -56,9 +80,30 @@ pub fn dot(a: &[f32], b: &[f32]) -> f32 {
             *lane += a * b;
         }
     }
-    let joined: f32 = lanes.into_iter().sum();
-    let tail = a_tail.iter().zip(b_tail);
-    tail.fold(joined, |sum, (a, b)| sum + a * b)
+    finish_dot(lanes, a_tail.iter().copied().zip(b_tail.iter().copied()))
+}
+
+/// [`dot`] with `b` in f16. Each element is converted to `f32`, which is exact.
+pub fn dot_f16(a: &[f32], b: &[u16]) -> f32 {
+    assert_eq!(a.len(), b.len(), "dot_f16: lengths differ");
+    let mut lanes = [0.0; LANES];
+    let (a, a_tail) = a.as_chunks::<LANES>();
+    let (b, b_tail) = b.as_chunks::<LANES>();
+    for (a, b) in a.iter().zip(b) {
+        for (lane, (a, &b)) in lanes.iter_mut().zip(a.iter().zip(b)) {
+            *lane += a * f16_to_f32(b);
+        }
+    }
+    let b_tail = b_tail.iter().map(|&b| f16_to_f32(b));
+    finish_dot(lanes, a_tail.iter().copied().zip(b_tail))
+}
+
+/// `y[i] += a * x[i]`, rounded after the product and after the sum.
+pub fn axpy(a: f32, x: &[f32], y: &mut [f32]) {
+    assert_eq!(x.len(), y.len(), "axpy: lengths differ");
+    for (y, x) in y.iter_mut().zip(x) {
+        *y += a * x;
+    }
 }
 
 /// `out[r] = sum(w[r][c] * x[c])`, with each row of `w` contiguous.
@@ -106,11 +151,22 @@ pub fn rms_norm(x: &[f32], weight: &[f32], eps: f32, out: &mut [f32]) {
     assert!(!x.is_empty(), "rms_norm: empty input");
     assert_eq!(x.len(), weight.len(), "rms_norm: weight length differs");
     assert_eq!(x.len(), out.len(), "rms_norm: output length differs");
-    let sum = reduce(x, 0.0, |sum, v| sum + f64::from(v * v), |a, b| a + b);
-    let scale = 1.0 / ((sum / x.len() as f64) as f32 + eps).sqrt();
+    let scale = rms_scale(reduce(x, 0.0, add_square, |a, b| a + b), x.len(), eps);
     for ((out, x), w) in out.iter_mut().zip(x).zip(weight) {
         *out = x * scale * w;
     }
+}
+
+/// The step of the sum in [`rms_norm`]: the square is an `f32`, the sum an `f64`.
+#[inline]
+pub(crate) fn add_square(sum: f64, v: f32) -> f64 {
+    sum + f64::from(v * v)
+}
+
+/// What [`rms_norm`] multiplies by, from the sum of `n` squares.
+#[inline]
+pub(crate) fn rms_scale(sum: f64, n: usize, eps: f32) -> f32 {
+    1.0 / ((sum / n as f64) as f32 + eps).sqrt()
 }
 
 /// Replaces `x` with its softmax. The maximum is subtracted before `exp`, so
@@ -120,10 +176,8 @@ pub fn rms_norm(x: &[f32], weight: &[f32], eps: f32, out: &mut [f32]) {
 /// becomes 0, so it adds nothing to a weighted sum, and an empty row stays
 /// empty. If any input is NaN or `+inf`, every output is NaN.
 pub fn softmax(x: &mut [f32]) {
-    // `>` is false for NaN, so `max` can be `-inf` when a NaN is present.
-    let larger = |m, v| if v > m { v } else { m };
     let max = reduce(x, f32::NEG_INFINITY, larger, larger);
-    if max == f32::NEG_INFINITY && !x.iter().any(|v| v.is_nan()) {
+    if is_masked(x, max) {
         // `-inf - max` would be NaN.
         x.fill(0.0);
         return;
@@ -135,6 +189,19 @@ pub fn softmax(x: &mut [f32]) {
     for v in x.iter_mut() {
         *v /= sum;
     }
+}
+
+/// `v` if it is larger than `m`. `>` is false for NaN, so a NaN in `v` is lost.
+#[inline]
+pub(crate) fn larger(m: f32, v: f32) -> f32 {
+    if v > m { v } else { m }
+}
+
+/// Whether every element is `-inf`, given what [`larger`] found. That can be
+/// `-inf` when a NaN is present too.
+#[inline]
+pub(crate) fn is_masked(x: &[f32], max: f32) -> bool {
+    max == f32::NEG_INFINITY && !x.iter().any(|v| v.is_nan())
 }
 
 /// `x * sigmoid(x)`. `-inf` gives NaN, as in ggml.
@@ -178,28 +245,54 @@ pub fn rope_freqs_with_divisors(base: f32, divisors: &[f32], out: &mut [f32]) {
     }
 }
 
-/// Rotates pair `i` of one head by `position * freqs[i]`.
+/// The cosine and sine of `position * freqs[i]` for each pair `i`. Every head
+/// at that position uses the same ones.
+pub fn rope_angles(position: usize, freqs: &[f32], cos: &mut [f32], sin: &mut [f32]) {
+    assert!(
+        freqs.len() == cos.len() && freqs.len() == sin.len(),
+        "rope_angles: one cosine and one sine per pair"
+    );
+    for ((&freq, cos), sin) in freqs.iter().zip(cos).zip(sin) {
+        let (s, c) = (position as f64 * f64::from(freq)).sin_cos();
+        (*sin, *cos) = (s as f32, c as f32);
+    }
+}
+
+/// Rotates pair `i` of one head by the angle with `cos[i]` and `sin[i]`, which
+/// [`rope_angles`] gives.
 ///
-/// `head` is the part RoPE applies to, `2 * freqs.len()` elements. For a model
+/// `head` is the part RoPE applies to, `2 * cos.len()` elements. For a model
 /// that rotates only the first `n_rot` elements of a head, pass
 /// `&mut head[..n_rot]`. The `Neox` partner is then `n_rot / 2` away.
-pub fn rope(head: &mut [f32], position: usize, freqs: &[f32], pairing: RopePairing) {
-    assert_eq!(
-        Some(head.len()),
-        freqs.len().checked_mul(2),
-        "rope: a head needs one frequency per pair"
+pub fn rope(head: &mut [f32], cos: &[f32], sin: &[f32], pairing: RopePairing) {
+    assert!(
+        Some(head.len()) == cos.len().checked_mul(2) && cos.len() == sin.len(),
+        "rope: a head needs one cosine and one sine per pair"
     );
-    for (i, &freq) in freqs.iter().enumerate() {
-        let (a, b) = match pairing {
-            RopePairing::Normal => (2 * i, 2 * i + 1),
-            RopePairing::Neox => (i, i + freqs.len()),
-        };
-        let (sin, cos) = (position as f64 * f64::from(freq)).sin_cos();
-        let (sin, cos) = (sin as f32, cos as f32);
-        let (x, y) = (head[a], head[b]);
-        head[a] = x * cos - y * sin;
-        head[b] = x * sin + y * cos;
+    match pairing {
+        RopePairing::Normal => {
+            let pairs = head.as_chunks_mut::<2>().0;
+            for (([x, y], cos), sin) in pairs.iter_mut().zip(cos).zip(sin) {
+                rotate(x, y, *cos, *sin);
+            }
+        }
+        RopePairing::Neox => {
+            let (x, y) = head.split_at_mut(cos.len());
+            rope_neox(x, y, cos, sin);
+        }
     }
+}
+
+/// [`rope`] when each pair is one element of `x` and one of `y`.
+#[inline]
+pub(crate) fn rope_neox(x: &mut [f32], y: &mut [f32], cos: &[f32], sin: &[f32]) {
+    for (((x, y), cos), sin) in x.iter_mut().zip(y).zip(cos).zip(sin) {
+        rotate(x, y, *cos, *sin);
+    }
+}
+
+fn rotate(x: &mut f32, y: &mut f32, cos: f32, sin: f32) {
+    (*x, *y) = (*x * cos - *y * sin, *x * sin + *y * cos);
 }
 
 /// Writes row `row` of a Q8_0 embedding table to `out`, whose length is the
@@ -276,6 +369,32 @@ mod tests {
             close(dot(&a, &b), want, scale);
         }
         assert_eq!(dot(&[], &[]), 0.0);
+    }
+
+    #[test]
+    fn dot_f16_matches_f64() {
+        for n in SIZES {
+            let (a, b) = (values(n, 1), values(n, 2));
+            let half: Vec<u16> = b.iter().map(|&b| f32_to_f16(b)).collect();
+            let b: Vec<f32> = half.iter().map(|&b| f16_to_f32(b)).collect();
+            let (want, scale) = dot_f64(&a, &b);
+            close(dot_f16(&a, &half), want, scale);
+        }
+        assert_eq!(dot_f16(&[], &[]), 0.0);
+    }
+
+    #[test]
+    fn axpy_matches_f64() {
+        for n in SIZES {
+            let (x, y) = (values(n, 1), values(n, 2));
+            let mut out = y.clone();
+            axpy(-1.7, &x, &mut out);
+            for i in 0..n {
+                let term = f64::from(-1.7f32) * f64::from(x[i]);
+                let want = f64::from(y[i]) + term;
+                close(out[i], want, f64::from(y[i]).abs() + term.abs());
+            }
+        }
     }
 
     #[test]
@@ -491,6 +610,13 @@ mod tests {
         assert_eq!(freqs, [1.0, 0.05, 0.0025, 0.000125]);
     }
 
+    /// The rotation of a head at `position`.
+    fn rope_at(head: &mut [f32], position: usize, freqs: &[f32], pairing: RopePairing) {
+        let (mut cos, mut sin) = (filled(0.0, freqs.len()), filled(0.0, freqs.len()));
+        rope_angles(position, freqs, &mut cos, &mut sin);
+        rope(head, &cos, &sin, pairing);
+    }
+
     #[test]
     fn rope_rotates_the_named_pairs() {
         // One quarter turn: (x, y) becomes (-y, x).
@@ -500,7 +626,7 @@ mod tests {
             (RopePairing::Neox, [-3.0, -4.0, 1.0, 2.0]),
         ] {
             let mut head = [1.0, 2.0, 3.0, 4.0];
-            rope(&mut head, 1, &freqs, pairing);
+            rope_at(&mut head, 1, &freqs, pairing);
             for (got, want) in head.into_iter().zip(want) {
                 close(got, want, 4.0);
             }
@@ -516,7 +642,7 @@ mod tests {
         ] {
             let mut head = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
             let n_rot = 2 * freqs.len();
-            rope(&mut head[..n_rot], 1, &freqs, pairing);
+            rope_at(&mut head[..n_rot], 1, &freqs, pairing);
             for (got, want) in head.into_iter().zip(want) {
                 close(got, want, 4.0);
             }
@@ -529,7 +655,7 @@ mod tests {
         let mut freqs = filled(0.0, n);
         rope_freqs(10_000.0, &mut freqs);
         let mut head = values(2 * n, seed);
-        rope(&mut head, position, &freqs, pairing);
+        rope_at(&mut head, position, &freqs, pairing);
         head
     }
 
@@ -673,11 +799,22 @@ mod tests {
         rejects("swiglu: output", || {
             swiglu(&[0.0; 2], &[0.0; 2], &mut [0.0; 1]);
         });
+        rejects("axpy: lengths", || axpy(1.0, &[0.0; 2], &mut [0.0; 1]));
+        rejects("dot_f16: lengths", || _ = dot_f16(&[0.0; 2], &[0; 3]));
         rejects("rope_freqs_with_divisors: ", || {
             rope_freqs_with_divisors(1e4, &[1.0; 2], &mut [0.0; 3]);
         });
+        rejects("rope_angles: one", || {
+            rope_angles(1, &[1.0; 2], &mut [0.0; 2], &mut [0.0; 1]);
+        });
+        rejects("rope_angles: one", || {
+            rope_angles(1, &[1.0; 2], &mut [0.0; 3], &mut [0.0; 2]);
+        });
         rejects("rope: a head", || {
-            rope(&mut [0.0; 6], 1, &[1.0; 2], RopePairing::Neox);
+            rope(&mut [0.0; 6], &[1.0; 2], &[0.0; 2], RopePairing::Neox);
+        });
+        rejects("rope: a head", || {
+            rope(&mut [0.0; 4], &[1.0; 2], &[0.0; 1], RopePairing::Neox);
         });
         for len in [0, 31, 33] {
             rejects("embedding_row_q8_0: the row length", || {

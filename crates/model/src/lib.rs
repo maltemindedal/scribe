@@ -22,6 +22,8 @@ mod tensors;
 mod weights;
 
 #[cfg(test)]
+mod kernels_tests;
+#[cfg(test)]
 mod q8_0_tests;
 #[cfg(test)]
 mod qwen3_tests;

@@ -18,7 +18,7 @@ The ignored test `stories260k_every_header_prefix_is_an_error` checks that `stor
 
 The ignored test `info_matches_the_ci_models` in the `cli` crate runs `scribe info` on the four CI models. It compares the JSON with the header cards, checks the tensor count of every type, and compares the text for `stories260K` with `crates/cli/tests/golden/stories260K.txt`. It needs `python3`.
 
-The ignored test `dump_logits_runs_the_pinned_qwen3_q8_0_file` in the `cli` crate runs `scribe dump-logits` on Qwen3-0.6B-Q8_0 at 17 positions. It checks the top token of every position against llama.cpp, the names and shapes of the 479 tensors, and that an id outside the vocabulary is refused before anything is written. It needs about 1.3 GB of memory.
+The ignored test `dump_logits_runs_the_pinned_qwen3_q8_0_file` in the `cli` crate runs `scribe dump-logits` on Qwen3-0.6B-Q8_0 at 17 positions. It checks the top token of every position against llama.cpp, the names and shapes of the 479 tensors, and that an id outside the vocabulary is refused before anything is written. It runs the file with the scalar kernels and again with the SIMD ones, and every tensor must have the same bytes. It needs about 1.3 GB of memory.
 
 The ignored test `stories260k_refuses_a_token_past_its_context` in the `model` crate fills the 128 positions of `stories260K.gguf` through a `Session`, and checks that one more token is refused.
 

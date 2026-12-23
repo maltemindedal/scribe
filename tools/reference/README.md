@@ -188,7 +188,7 @@ To see each step, write the test dumps yourself and run
 
 ```sh
 for n in 1 17 128 1000; do
-  cargo run --release -p cli -- dump-logits models/Qwen3-0.6B-F32.gguf \
+  SCRIBE_FORCE_SCALAR=1 cargo run --release -p cli -- dump-logits models/Qwen3-0.6B-F32.gguf \
     --ids "$(cat models/reference/hf/Qwen3-0.6B/$n/tokens.txt)" --dump-dir /tmp/scribe-qwen3/$n
 done
 cargo run --release -p bench --bin accept -- qwen3-0.6b-f32 1 models/reference/hf/Qwen3-0.6B /tmp/scribe-qwen3
