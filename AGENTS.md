@@ -1,152 +1,54 @@
-# AGENTS.md
+# Scribe
 
-Scribe is a from-scratch LLM inference engine in Rust, built in milestones from
-the [roadmap issue #1](https://github.com/maltemindedal/scribe/issues/1).
-[The architecture overview](docs/architecture/overview.md#crates) says what each
-of its eleven crates does today. `engine` and `server` are stubs. A change has to
-keep every check green on both x86-64 Linux and arm64 macOS, keep `unsafe` where
-it is allowed, and leave the docs matching the code.
+Unix only. For crate responsibilities and dependencies, use the
+[architecture overview](docs/architecture/overview.md#crates).
+Before editing `crates/gguf`, `crates/kernels` or `crates/mapfile`, read
+that crate's `AGENTS.md`.
 
-Scribe targets Unix only (Linux, macOS, and other Unix). Windows isn't
-supported: `mapfile` doesn't build there, and `gguf` needs it.
+## Verify from the root
 
-`crates/kernels`, `crates/mapfile` and `crates/gguf` have an `AGENTS.md` with
-the rules that apply only there.
+Use the toolchain in `rust-toolchain.toml`. Run `cargo fetch --locked` first.
+Keep a separate target directory per worktree and use an absolute path for
+`SCRIBE_MODELS` if set.
 
-## Commands
+- Routine check, offline after setup: `.agents/skills/verify-scribe/scripts/verify.sh all`.
+  Report failures and skips, including the expected server skip (#36).
+- Before opening a PR run `.agents/skills/verify-scribe/scripts/verify.sh pr`.
+  This adds formatting, Clippy, warnings as errors and real model checks.
+  Every step must run. Provision missing CI files with the same script's
+  `models` command. Python conformance and llama.cpp have separate modes.
+- For focused checks see [CONTRIBUTING.md](CONTRIBUTING.md#verification-commands)
+  and the [verifier](.agents/skills/verify-scribe/SKILL.md).
 
-From the repository root, use the same verifier as CI. See
-[CONTRIBUTING.md](CONTRIBUTING.md#verification-commands) for the individual checks.
+## Boundaries
 
-```sh
-verify=.agents/skills/verify-scribe/scripts/verify.sh
-cargo fetch --locked
-"$verify" all
-"$verify" models  # when the four CI models need provisioning
-"$verify" pr      # required before opening a PR
-```
-
-- `all` runs offline after provisioning. Expect the server skip for #36.
-  It omits formatting, Clippy, warnings enforcement, real models, Python
-  conformance and llama.cpp. Report every failure and skip.
-- `pr` requires all four local CI models and fails on any skipped step.
-  CI runs its two phases around the cache restore on both architectures.
-  The PR body check runs separately.
-- The [skill](.agents/skills/verify-scribe/SKILL.md) describes the other modes.
-- [Crate boundaries](docs/architecture/overview.md#boundaries-enforced-in-code)
-  and critical requirements only:
-  `cargo test --locked -p xtask --test lint_policy`.
-- Rust 1.99.1 is pinned in `rust-toolchain.toml`. Install it with
-  `rustup toolchain install`.
-- Single test: `cargo test --locked -p gguf --test strictness <name>`.
-- Use one worktree per task, each with its own target directory and an absolute
-  `SCRIBE_MODELS`, if you set one. See
-  [working in parallel](CONTRIBUTING.md#working-in-parallel).
-- Focused checks with real models:
-  [model tests](docs/guides/running-the-model-tests.md).
-
-## Conventions
-
-- `unsafe` only in `kernels` and `mapfile`. The workspace lints forbid
-  `unsafe_code`, and every other crate takes them with
-  `[lints] workspace = true` and has `#![forbid(unsafe_code)]`. A new crate
-  needs that `[lints]` table. Code that needs `unsafe` goes into one of those
-  two crates behind a safe function, never behind `#[allow(unsafe_code)]`.
-- Library code avoids the usual panic sites: the workspace denies
-  `clippy::unwrap_used`, `clippy::expect_used`, `clippy::panic`,
-  `clippy::todo`, `clippy::unimplemented` and `clippy::unreachable`, and
-  `clippy.toml` bans a few calls (see
-  [workspace settings](docs/reference/configuration.md#workspace-settings)).
-  Tests may use the first three. An integration test file needs a crate-level
-  `#![allow(..., reason = "...")]` for that. The other three and the banned
-  calls apply to tests too. Any other exception is
-  `#[expect(lint, reason = "...")]` on the smallest item. Indexing, `assert!`
-  and arithmetic overflow are not denied.
-- Load weights with `GgufFile::open`, which reads the file into owned memory
-  up to a limit. Use `GgufFile::map` only where nothing can write or truncate
-  the file, and outside tests say so at the call. Inspect a file with
-  `GgufHeader`, which must not read the weights. Don't use `memmap2`'s
-  `map_if_safe`
+- Only `kernels` and `mapfile` may use `unsafe`, behind safe functions.
+  New crates inherit workspace lints and forbid unsafe code. For a lint
+  exception use `#[expect(lint, reason = "...")]` on the smallest item.
+  Integration tests can allow unwrap, expect and panic with a reason.
+- Default to `GgufFile::open` for owned weights. Use `GgufHeader` for inspection.
+  Use `GgufFile::map` only if nobody can write or truncate the file. Document
+  that guarantee at non-test calls. Avoid `map_if_safe`
   ([ADR 0005](docs/architecture/decisions/0005-owned-weight-storage.md)).
-- `gguf` depends on `kernels` and `mapfile`. `mapfile` depends on `memmap2`,
-  and `memmap2` depends on `libc`. `mapfile` depends on no workspace crate.
-  `model` depends on `gguf` and `kernels`. Its tests also use `bench`.
-  `cli` depends on `bench`, `gguf`, `model` and `tokenizer`. `tokenizer` depends on `gguf`.
-  Its tests also use `fancy-regex`, which adds `aho-corasick`, `bit-set`,
-  `bit-vec`, `memchr`, `regex-automata` and `regex-syntax` to `Cargo.lock`.
-  No other third-party dependencies. `engine` has no HTTP and no JSON.
-  `server` is the only crate allowed `serde_json`. Apart from `cli`, no crate
-  ships `bench` or `xtask`.
-  To allow a new dependency, add it to `ALLOWED` in
-  `crates/xtask/tests/lint_policy.rs`. When it comes from crates.io, add it to
-  `THIRD_PARTY` there too, with every package it brings in. An entry covers one
-  crate and one kind of table.
-- Never commit model files (`/models/`, `*.gguf` are gitignored).
-- Every check must be shown to be able to fail: add a test for it and confirm
-  that the test goes red with the check disabled.
-- `crates/xtask/requirements.toml` names the tests of critical rules. When you
-  rename such a test, change its entry.
-- Changing a policy, a pin or a threshold follows
-  [its own review](CONTRIBUTING.md#changing-a-policy-a-pin-or-a-threshold).
-- Pull requests use `.github/pull_request_template.md` and say `Closes #N`.
-  `cargo xtask pr-check` enforces the `## Merge method` section in CI.
+  Never commit models.
+- Keep HTTP and JSON out of `engine`. Only `server` may use `serde_json`.
+  Only `cli` may ship `bench` or `xtask`. Record new dependencies by crate and
+  table in `ALLOWED` in `crates/xtask/tests/lint_policy.rs` and all external
+  packages, including transitive ones, in `THIRD_PARTY`. Run
+  `cargo test --locked -p xtask --test lint_policy`.
+- Add a regression test for each new check and confirm the test fails
+  with the check disabled. Update `crates/xtask/requirements.toml` when renaming a
+  critical test. Follow [policy review](CONTRIBUTING.md#changing-a-policy-a-pin-or-a-threshold)
+  for policies, pins and thresholds.
 
-## Docs
+## Changes that travel together
 
-The code is the source of truth: when docs and behaviour disagree, fix the
-docs, in the same PR as the code. Document only what is built; link planned
-work to the roadmap.
-
-- Adding a `scribe` command or option: `docs/reference/cli.md`.
-- Adding an environment variable or changing toolchain or workspace settings:
-  `docs/reference/configuration.md`.
-- Changing the `gguf` API, a validation rule or an `ErrorKind`:
-  `docs/reference/gguf-parser.md`.
-- Filling a stub crate or adding a dependency between crates:
-  `docs/architecture/overview.md`.
-- A decision with a written rationale gets a record in
-  `docs/architecture/decisions/`, in the shape of the existing ones.
-- Adding a doc: give it a row in `docs/README.md`.
-- `cargo xtask docs-check` runs inside `cargo test --workspace`. It reads
-  Markdown outside code fences and whole-line comments in `.rs` and `.sh`
-  files. It skips `research/`, `target/`, `models/`, the llama.cpp checkout
-  and build, and every hidden directory except `.agents/`. It checks only
-  these statements, so a green run says nothing about any other:
-  - Where the `mmap` flags apply is stated only by their one owner (`FACTS`
-    in `crates/xtask/src/docs.rs`). Link to the owner instead.
-  - "`A` depends on `B`", "`A` depends on no workspace crate" and "`B`, which
-    `A` uses" match `[dependencies]` in `Cargo.toml`, or `Cargo.lock` for a
-    third-party `A`. A name that is neither a workspace crate nor in
-    `Cargo.lock` is skipped, and so are the decision records. This file and
-    the architecture overview must also name every dependency of each crate
-    whose dependencies they describe.
-  - Three fixed phrases (in `check`, same file) that deny third-party
-    dependencies, or call a list of them complete, must not leave one out.
-    Other wordings, and extra names in the list, are not checked.
-  - An ignored-test count equals the number of `#[ignore` attributes.
-
-## Agent skills
-
-Project skills live in `.agents/skills/`. Claude Code reads skills only from
-`.claude/skills/`, so each skill there is a relative symlink to its directory
-in `.agents/skills/` (`.claude/skills/verify-scribe` ->
-`../../.agents/skills/verify-scribe`). A new skill needs both: its directory
-in `.agents/skills/` and its link in `.claude/skills/`.
-
-### Verification
-
-`.agents/skills/verify-scribe/` drives the build, tests, CLI and model fetch and
-saves evidence under `/tmp/scribe-verify/`. Run
-`.agents/skills/verify-scribe/scripts/verify.sh all` before claiming a change
-works.
-
-### Issue tracker
-
-Issues are tracked in GitHub Issues for `maltemindedal/scribe`. The roadmap,
-#1, groups every issue by milestone and gives a suggested order.
-
-### Labels
-
-`ready-for-agent` marks a fully specified issue.
-[CONTRIBUTING.md](CONTRIBUTING.md#issues-and-pull-requests) explains the other
-labels. Milestones are GitHub milestones, not labels.
+- Update [docs](docs/README.md) with the code. Keep dependency lists complete
+  wherever given. Link platform-specific mapping facts to `mapfile`'s source.
+  Update the CLI, configuration or parser reference for changes to those contracts.
+  Put plans on [the roadmap](https://github.com/maltemindedal/scribe/issues/1).
+- Pair each project skill under `.agents/skills/` with its relative link in
+  `.claude/skills/`.
+- Use the PR template with `Closes #N` and a `## Merge method` section
+  checked by `cargo xtask pr-check`. The `ready-for-agent` label marks a
+  fully specified issue.
